@@ -123,12 +123,19 @@ name/dest collision is a hard error) → **modify** (against the
 combined result). `merge_variables()` follows the same idea for the
 `variables:` map (own upserts base, then overlay `remove:`/`set:`).
 
-Scalar sections (`build`/`test`/`clean`/`flash`/`help`/`build_folder`/
-`direnv`/`phases`) are whole-value overrides, with two exceptions:
-`merge_makefile_include()` merges `files:`/`exclude:` additively, and
-`merge_envsetup()` merges `envsetup:`'s `depends_on` additively (base
-first, duplicates skipped; `commands` replace the base's only when the
-derived target has its own). Before the merge,
+Scalar sections (`envsetup`/`build`/`test`/`clean`/`flash`/`help`/
+`build_folder`/`direnv`/`phases`) are whole-value overrides, with one
+exception: `merge_makefile_include()` merges `files:`/`exclude:`
+additively. The phase targets (custom phases too, merged per phase
+name) can include the base's list with `${{ INHERIT }}` as a list item
+of their `commands:`/`depends_on:` (`merge_phase_target()`,
+`INHERIT_MARKER`). It is resolved at merge time against the already
+merged level below, never reaches the Makefile, is
+rejected by `validate_inherit_usage()` (called from `load_config()`) in a
+target without `extends:`, and a manifest variable named `INHERIT` is
+reserved. Transitional: an `envsetup:` without the marker still merges
+the base's entries in as in v1.2.8 (see `merge_envsetup()`), with a
+warning (to become a plain replacement). Before the merge,
 `strip_removed_install_refs()` drops the base's `install-<name>`
 references (phase `depends_on`, gits' `build_depends_on`) to steps
 removed with `install: remove:`, unless the derived target redefines a
