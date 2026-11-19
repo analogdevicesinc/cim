@@ -23,8 +23,8 @@ mod common;
 
 use common::{create_complex_sdk_config, create_minimal_sdk_config};
 use dsdk_cli::config::{
-    CopyFileConfig, GitConfig, InstallConfig, MakefileInclude, MakefileIncludeConfig, SdkTarget,
-    ToolchainConfig,
+    CopyFileConfig, ExtendsConfig, GitConfig, InstallConfig, MakefileInclude,
+    MakefileIncludeConfig, SdkTarget, ToolchainConfig,
 };
 use dsdk_cli::overlay::{
     apply_overlay, compute_owned_entries, merge_copy_files, merge_gits, merge_install,
@@ -501,7 +501,8 @@ fn test_apply_overlay_missing_overlay_is_noop_on_lists() {
 }
 
 // ---------------------------------------------------------------------
-// apply_overlay: makefile_include is merged additively, not overridden
+// apply_overlay: makefile_include without INHERIT is still merged
+// additively (transitional, with a warning)
 // ---------------------------------------------------------------------
 
 #[test]
@@ -564,6 +565,87 @@ fn test_apply_overlay_makefile_include_one_sided_is_preserved() {
     let mi = merged.makefile_include.expect("makefile_include missing");
     assert_eq!(mi.files(), &["include base.mk".to_string()]);
     assert!(mi.exclude().is_empty());
+}
+
+fn structured_include(files: &[&str], exclude: &[&str]) -> Option<MakefileInclude> {
+    Some(MakefileInclude::Structured(MakefileIncludeConfig {
+        files: strings(files),
+        exclude: strings(exclude),
+    }))
+}
+
+#[test]
+fn test_makefile_include_inherit_places_base_entries_where_marked() {
+    let mut base = create_complex_sdk_config();
+    base.makefile_include = structured_include(&["include base.mk"], &["qemu"]);
+    let mut derived = create_minimal_sdk_config();
+    derived.makefile_include = structured_include(
+        &["include first.mk", "${{ INHERIT }}", "include last.mk"],
+        &["${{ INHERIT }}", "other"],
+    );
+    let merged = apply_overlay(base, derived, &OverlayConfig::default())
+        .expect("apply_overlay should succeed");
+    let mi = merged.makefile_include.expect("makefile_include missing");
+    assert_eq!(
+        mi.files(),
+        &strings(&["include first.mk", "include base.mk", "include last.mk"])[..]
+    );
+    assert_eq!(mi.exclude(), &strings(&["qemu", "other"])[..]);
+}
+
+#[test]
+fn test_makefile_include_inherit_only_in_files_drops_base_exclude() {
+    // With the marker present the derived value is explicit: leaving it out
+    // of exclude: un-excludes what the base excluded.
+    let mut base = create_complex_sdk_config();
+    base.makefile_include = structured_include(&["include base.mk"], &["qemu"]);
+    let mut derived = create_minimal_sdk_config();
+    derived.makefile_include = structured_include(&["${{ INHERIT }}", "include own.mk"], &[]);
+    let merged = apply_overlay(base, derived, &OverlayConfig::default())
+        .expect("apply_overlay should succeed");
+    let mi = merged.makefile_include.expect("makefile_include missing");
+    assert_eq!(
+        mi.files(),
+        &strings(&["include base.mk", "include own.mk"])[..]
+    );
+    assert!(mi.exclude().is_empty());
+}
+
+#[test]
+fn test_makefile_include_inherit_works_in_legacy_list_form() {
+    let mut base = create_complex_sdk_config();
+    base.makefile_include = Some(MakefileInclude::Legacy(strings(&["include base.mk"])));
+    let mut derived = create_minimal_sdk_config();
+    derived.makefile_include = Some(MakefileInclude::Legacy(strings(&[
+        "include own.mk",
+        "${{ INHERIT }}",
+    ])));
+    let merged = apply_overlay(base, derived, &OverlayConfig::default())
+        .expect("apply_overlay should succeed");
+    let mi = merged.makefile_include.expect("makefile_include missing");
+    assert_eq!(
+        mi.files(),
+        &strings(&["include own.mk", "include base.mk"])[..]
+    );
+}
+
+#[test]
+fn test_makefile_include_inherit_embedded_is_an_error() {
+    let mut base = create_complex_sdk_config();
+    base.makefile_include = structured_include(&["include base.mk"], &[]);
+    let mut derived = create_minimal_sdk_config();
+    derived.makefile_include = structured_include(&["include ${{ INHERIT }}.mk"], &[]);
+    let err = apply_overlay(base, derived, &OverlayConfig::default())
+        .expect_err("embedded marker should fail");
+    assert!(err.contains("makefile_include: files"), "{}", err);
+}
+
+#[test]
+fn test_makefile_include_inherit_without_extends_is_rejected() {
+    let mut config = create_minimal_sdk_config();
+    config.makefile_include = structured_include(&["${{ INHERIT }}"], &[]);
+    let err = validate_inherit_usage(&config).expect_err("no base to inherit from");
+    assert!(err.contains("makefile_include"), "{}", err);
 }
 
 // ---------------------------------------------------------------------
@@ -998,6 +1080,58 @@ fn test_inherit_variable_name_is_reserved() {
     config.variables = Some(HashMap::from([("INHERIT".to_string(), "x".to_string())]));
     let err = validate_inherit_usage(&config).expect_err("reserved name");
     assert!(err.contains("reserved"), "{}", err);
+}
+
+#[test]
+fn test_inherit_in_a_custom_phase_is_accepted_with_extends() {
+    let mut config = create_minimal_sdk_config();
+    config.extends = Some(ExtendsConfig {
+        target: "base".to_string(),
+        version: None,
+        source: None,
+    });
+    config.custom_phases.insert(
+        "prune".to_string(),
+        phase(&["${{ INHERIT }}", "echo own"], &[]).unwrap(),
+    );
+    assert!(validate_inherit_usage(&config).is_ok());
+}
+
+#[test]
+fn test_inherit_in_git_build_is_rejected_even_with_extends() {
+    let mut config = create_minimal_sdk_config();
+    config.extends = Some(ExtendsConfig {
+        target: "base".to_string(),
+        version: None,
+        source: None,
+    });
+    config.gits = vec![GitConfig {
+        build: Some(vec!["${{ INHERIT }}".to_string()]),
+        ..new_git("app", "https://example.com/app.git", "main")
+    }];
+    let err = validate_inherit_usage(&config).expect_err("marker in a git build");
+    assert!(err.starts_with("gits[app].build"), "{}", err);
+}
+
+#[test]
+fn test_inherit_in_variable_value_is_rejected() {
+    let mut config = create_minimal_sdk_config();
+    config.variables = Some(HashMap::from([(
+        "FOO".to_string(),
+        "a ${{ INHERIT }} b".to_string(),
+    )]));
+    let err = validate_inherit_usage(&config).expect_err("marker in a variable");
+    assert!(err.starts_with("variables.FOO"), "{}", err);
+}
+
+#[test]
+fn test_inherit_in_install_commands_is_rejected() {
+    let mut config = create_minimal_sdk_config();
+    let mut step = new_install("step", None);
+    step.commands = Some(vec!["${{ INHERIT }}".to_string()]);
+    config.install = Some(vec![step]);
+    let err = validate_inherit_usage(&config).expect_err("marker in install");
+    assert!(err.starts_with("install[step]"), "{}", err);
 }
 
 #[test]
