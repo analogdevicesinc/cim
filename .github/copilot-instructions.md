@@ -124,18 +124,19 @@ combined result). `merge_variables()` follows the same idea for the
 `variables:` map (own upserts base, then overlay `remove:`/`set:`).
 
 Scalar sections (`envsetup`/`build`/`test`/`clean`/`flash`/`help`/
-`build_folder`/`direnv`/`phases`) are whole-value overrides, with one
-exception: `merge_makefile_include()` merges `files:`/`exclude:`
-additively. The phase targets (custom phases too, merged per phase
-name) can include the base's list with `${{ INHERIT }}` as a list item
-of their `commands:`/`depends_on:` (`merge_phase_target()`,
-`INHERIT_MARKER`). It is resolved at merge time against the already
-merged level below, never reaches the Makefile, is
+`makefile_include`/`build_folder`/`direnv`/`phases`) are whole-value
+overrides. The phase targets (custom phases too, merged per phase name)
+and `makefile_include:` can include the base's list with
+`${{ INHERIT }}` as a list item of their `commands:`/`depends_on:`
+(`files:`/`exclude:`) via `merge_phase_target()`/
+`merge_makefile_include()` (`INHERIT_MARKER`). The marker is resolved at
+merge time against the already merged level below, never reaches the
+Makefile, is
 rejected by `validate_inherit_usage()` (called from `load_config()`) in a
-target without `extends:`, and a manifest variable named `INHERIT` is
-reserved. Transitional: an `envsetup:` without the marker still merges
-the base's entries in as in v1.2.8 (see `merge_envsetup()`), with a
-warning (to become a plain replacement). Before the merge,
+target without `extends:` and outside the phase targets (custom ones too)/`makefile_include:`, and a manifest variable named `INHERIT` is
+reserved. Transitional: a `makefile_include:` or `envsetup:` without the
+marker still merges the base's entries in (`envsetup:` as in v1.2.8, see
+`merge_envsetup()`), with a warning (to become a plain replacement). Before the merge,
 `strip_removed_install_refs()` drops the base's `install-<name>`
 references (phase `depends_on`, gits' `build_depends_on`) to steps
 removed with `install: remove:`, unless the derived target redefines a
