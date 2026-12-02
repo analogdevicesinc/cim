@@ -917,3 +917,48 @@ fn test_compute_owned_entries_default_overlay_and_minimal_derived_is_empty() {
     assert!(owned.install.is_empty());
     assert!(owned.copy_files.is_empty());
 }
+
+// ---------------------------------------------------------------------
+// apply_overlay: top-level custom phase targets
+// ---------------------------------------------------------------------
+
+fn custom(name: &str, cmd: &str, deps: &[&str]) -> (String, SdkTarget) {
+    (
+        name.to_string(),
+        SdkTarget::CommandsWithDeps {
+            commands: vec![cmd.to_string()],
+            depends_on: Some(deps.iter().map(|s| s.to_string()).collect()),
+        },
+    )
+}
+
+#[test]
+fn test_apply_overlay_custom_phases_inherited_and_overridden() {
+    let mut base = base_with_setup_steps();
+    base.custom_phases.extend([
+        custom(
+            "prune",
+            "echo base prune",
+            &["install-step-a", "install-step-b"],
+        ),
+        custom("lint", "echo base lint", &[]),
+    ]);
+    let mut derived = create_minimal_sdk_config();
+    derived
+        .custom_phases
+        .extend([custom("lint", "echo derived lint", &[])]);
+    derived
+        .custom_phases
+        .extend([custom("deploy", "echo deploy", &[])]);
+
+    let merged = apply_overlay(base, derived, &remove_install(&["step-b"]))
+        .expect("apply_overlay should succeed");
+
+    let prune = merged.custom_phases.get("prune").expect("prune inherited");
+    assert_eq!(prune.depends_on().unwrap(), ["install-step-a"]);
+    assert_eq!(
+        merged.custom_phases["lint"].commands(),
+        vec!["echo derived lint".to_string()]
+    );
+    assert!(merged.custom_phases.contains_key("deploy"));
+}

@@ -2985,6 +2985,28 @@ mod tests {
     }
 
     #[test]
+    fn test_generate_makefile_custom_phase_top_level_target() {
+        let config: config::SdkConfig = noyalib::from_str(
+            "phases:\n  - prune\nprune:\n  commands: |\n    cim foreach \"echo prune ...\"\n    echo done\n",
+        )
+        .expect("manifest should parse");
+
+        let makefile = generate_makefile_content(&config, false, None);
+
+        assert!(
+            makefile.contains("sdk-prune:"),
+            "Expected sdk-prune target, got:\n{}",
+            makefile
+        );
+        assert!(
+            makefile.contains("cim foreach \"echo prune ...\""),
+            "Expected prune commands in recipe, got:\n{}",
+            makefile
+        );
+        assert!(makefile.contains("echo done"));
+    }
+
+    #[test]
     fn test_help_target_default_body_lists_phases_and_installs() {
         let config = config::SdkConfig {
             gits: vec![],
