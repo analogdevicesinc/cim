@@ -547,8 +547,29 @@ phases:
 ```
 
 This generates `sdk-deploy`, `sdk-lint`, and `sdk-docs` targets in addition to the
-standard six. Custom phases are implemented via per-repository `.mk` fragments
-in your `build_folder` (default: `build/`). For example, add `build/myrepo.mk`
+standard six. A custom phase can be implemented in two ways, which can be
+combined.
+
+**Top-level target in `sdk.yml`.** Define a key named after the phase, in the
+same form as `build:`/`clean:`/etc. (a command list, a multi-line string, or
+an object with `commands` and `depends_on`):
+
+```yaml
+phases:
+  - prune
+
+prune:
+  commands: |
+    cim foreach "echo prune ..."
+```
+
+The commands become the recipe of `sdk-prune`. With `extends:`, a derived
+target inherits the base's custom phase targets and replaces one by defining
+a key of the same name. Keys that are not a valid target are ignored, so make
+sure the phase is listed under `phases:` and the key is spelled the same.
+
+**Per-repository `.mk` fragments.** Add them to your `build_folder` (default:
+`build/`). For example, add `build/myrepo.mk`
 with targets like:
 
 ```makefile
