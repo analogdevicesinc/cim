@@ -162,37 +162,41 @@ impl SdkTarget {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SdkTargetValue {
+    String(String),
+    Vec(Vec<String>),
+    Object {
+        commands: StringOrVecCommands,
+        #[serde(default)]
+        depends_on: Option<Vec<String>>,
+    },
+    // Matches `{ depends_on: [...] }` with no `commands` key.
+    // Must come after Object so that a mapping with both keys still matches Object first.
+    DependsOnly {
+        depends_on: Vec<String>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StringOrVecCommands {
+    String(String),
+    Vec(Vec<String>),
+}
+
 /// Custom deserializer for SDK targets that handles legacy array, multiline strings, and new object format
 fn deserialize_sdk_target<'de, D>(deserializer: D) -> Result<Option<SdkTarget>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum SdkTargetValue {
-        String(String),
-        Vec(Vec<String>),
-        Object {
-            commands: StringOrVecCommands,
-            #[serde(default)]
-            depends_on: Option<Vec<String>>,
-        },
-        // Matches `{ depends_on: [...] }` with no `commands` key.
-        // Must come after Object so that a mapping with both keys still matches Object first.
-        DependsOnly {
-            depends_on: Vec<String>,
-        },
-    }
-
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum StringOrVecCommands {
-        String(String),
-        Vec(Vec<String>),
-    }
-
     let value = Option::<SdkTargetValue>::deserialize(deserializer)?;
-    Ok(match value {
+    Ok(sdk_target_from_value(value))
+}
+
+fn sdk_target_from_value(value: Option<SdkTargetValue>) -> Option<SdkTarget> {
+    match value {
         Some(SdkTargetValue::String(s)) => {
             let lines: Vec<String> = s
                 .lines()
@@ -247,7 +251,7 @@ where
             }
         }
         None => None,
-    })
+    }
 }
 
 /// Custom deserializer that treats a missing or null `gits:` key as an empty
@@ -1071,6 +1075,31 @@ pub struct SdkConfig {
     /// Optional direnv integration — generates .envrc and creates a Python venv.
     #[serde(default)]
     pub direnv: Option<DirenvConfig>,
+    /// Top-level targets for custom phases named in `phases:` (e.g. a
+    /// `prune:` key next to `build:`), in the same forms as the standard
+    /// phases. Collected from every top-level key that is not a known
+    /// field; keys whose value is not a valid target are ignored.
+    #[serde(flatten, default, deserialize_with = "deserialize_custom_phases")]
+    pub custom_phases: HashMap<String, SdkTarget>,
+}
+
+/// Collect unrecognised top-level keys as custom phase targets, silently
+/// skipping values that are not valid targets so unrelated extra keys in a
+/// manifest keep loading.
+fn deserialize_custom_phases<'de, D>(
+    deserializer: D,
+) -> Result<HashMap<String, SdkTarget>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = HashMap::<String, noyalib::Value>::deserialize(deserializer)?;
+    Ok(raw
+        .iter()
+        .filter_map(|(k, v)| {
+            let value = SdkTargetValue::deserialize(v).ok()?;
+            sdk_target_from_value(Some(value)).map(|t| (k.clone(), t))
+        })
+        .collect())
 }
 
 impl SdkConfigCore for SdkConfig {
@@ -1110,7 +1139,7 @@ impl SdkConfigCore for SdkConfig {
             "build" => self.build.as_ref(),
             "flash" => self.flash.as_ref(),
             "help" => self.help.as_ref(),
-            _ => None,
+            other => self.custom_phases.get(other),
         }
     }
 

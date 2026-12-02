@@ -678,6 +678,15 @@ fn strip_removed_install_refs(base: &mut SdkConfig, derived: &SdkConfig, overlay
         return;
     }
 
+    let strip = |target: &mut SdkTarget| {
+        if let SdkTarget::CommandsWithDeps {
+            depends_on: Some(deps),
+            ..
+        } = target
+        {
+            deps.retain(|d| !removed.contains(d));
+        }
+    };
     for target in [
         &mut base.envsetup,
         &mut base.build,
@@ -685,15 +694,13 @@ fn strip_removed_install_refs(base: &mut SdkConfig, derived: &SdkConfig, overlay
         &mut base.clean,
         &mut base.flash,
         &mut base.help,
-    ] {
-        if let Some(SdkTarget::CommandsWithDeps {
-            depends_on: Some(deps),
-            ..
-        }) = target
-        {
-            deps.retain(|d| !removed.contains(d));
-        }
+    ]
+    .into_iter()
+    .flatten()
+    {
+        strip(target);
     }
+    base.custom_phases.values_mut().for_each(strip);
     for git in &mut base.gits {
         if let Some(deps) = git.build_depends_on.as_mut() {
             deps.retain(|d| !removed.contains(d));
@@ -741,6 +748,11 @@ pub fn apply_overlay(
         overlay.variables.as_ref(),
     )?;
 
+    // Custom phase targets merge per phase name: a derived entry replaces
+    // the base's entry of the same name, other base entries are inherited.
+    let mut custom_phases = base.custom_phases;
+    custom_phases.extend(derived.custom_phases);
+
     Ok(SdkConfig {
         gits,
         toolchains,
@@ -757,6 +769,7 @@ pub fn apply_overlay(
         variables,
         phases: derived.phases.or(base.phases),
         direnv: derived.direnv.or(base.direnv),
+        custom_phases,
         ..Default::default()
     })
 }
