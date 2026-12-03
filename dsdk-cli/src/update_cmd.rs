@@ -494,6 +494,13 @@ pub(crate) fn handle_update_command(opts: UpdateOptions) {
         return;
     };
 
+    if let Err(e) =
+        dsdk_cli::workspace::sync_python_version_file(&workspace_path, sdk_config.python_version())
+    {
+        messages::error(&e.to_string());
+        return;
+    }
+
     // Resolve the mirror directory: --mirror flag > user config > built-in default.
     let mirror_path = resolve_mirror(opts.mirror_override.as_deref());
     messages::verbose(&format!("Mirror: {}", mirror_path.display()));
@@ -757,12 +764,24 @@ fn clear_stored_update_filters(workspace_path: &Path) {
     }
 }
 
-/// Idempotently set up direnv if configured and `.envrc` is not yet present.
+/// Idempotently create or refresh a CIM-managed `.envrc`, while preserving a
+/// user-owned file.
 fn finalize_direnv_for_update(sdk_config: &config::SdkConfig, workspace_path: &Path) {
     let Some(direnv_cfg) = sdk_config.direnv() else {
         return;
     };
-    if !direnv_cfg.used || workspace_path.join(".envrc").exists() {
+    if !direnv_cfg.used {
+        return;
+    }
+    let envrc_exists = workspace_path.join(".envrc").exists();
+    let cim_managed = match dsdk_cli::workspace::workspace_marker_manages_direnv(workspace_path) {
+        Ok(managed) => managed,
+        Err(e) => {
+            messages::info(&format!("Note: could not inspect direnv ownership: {}", e));
+            return;
+        }
+    };
+    if envrc_exists && !cim_managed {
         return;
     }
     // `WorkspaceMarker` doesn't persist whether `cim init`/`cim install pip`
@@ -774,7 +793,12 @@ fn finalize_direnv_for_update(sdk_config: &config::SdkConfig, workspace_path: &P
     let symlink_mode = fs::symlink_metadata(&venv_path)
         .map(|m| m.file_type().is_symlink())
         .unwrap_or(false);
-    if let Err(e) = setup_direnv(workspace_path, direnv_cfg, symlink_mode) {
+    if let Err(e) = setup_direnv(
+        workspace_path,
+        direnv_cfg,
+        symlink_mode,
+        sdk_config.python_version(),
+    ) {
         messages::info(&format!("Note: direnv setup encountered an issue: {}", e));
     }
 }

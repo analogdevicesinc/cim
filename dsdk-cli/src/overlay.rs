@@ -769,6 +769,7 @@ pub fn apply_overlay(
         variables,
         phases: derived.phases.or(base.phases),
         direnv: derived.direnv.or(base.direnv),
+        python: derived.python.or(base.python),
         custom_phases,
         ..Default::default()
     })

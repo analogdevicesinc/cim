@@ -349,6 +349,60 @@ impl DirenvConfig {
     }
 }
 
+/// Interpreter selection for Python-backed CIM operations.
+///
+/// `version` is a workspace pin, not a compatibility range. Projects that need
+/// to publish a supported range should keep that in their Python packaging
+/// metadata and use this field to select the interpreter for the workspace.
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
+pub struct PythonConfig {
+    #[serde(deserialize_with = "deserialize_python_version")]
+    pub version: String,
+}
+
+fn deserialize_python_version<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let version = String::deserialize(deserializer)?;
+    let (major, minor, patch) =
+        parse_python_version_pin(&version).map_err(serde::de::Error::custom)?;
+    Ok(match patch {
+        Some(patch) => format!("{}.{}.{}", major, minor, patch),
+        None => format!("{}.{}", major, minor),
+    })
+}
+
+/// Parse a supported exact Python version pin.
+///
+/// CIM intentionally accepts only major.minor or major.minor.patch here.
+/// Version ranges describe compatibility rather than selecting one
+/// deterministic interpreter and should remain in the project's packaging
+/// metadata.
+pub fn parse_python_version_pin(pin: &str) -> Result<(u32, u32, Option<u32>), String> {
+    let parts: Vec<&str> = pin.trim().split('.').collect();
+    if !(parts.len() == 2 || parts.len() == 3) || parts.iter().any(|part| part.is_empty()) {
+        return Err(format!(
+            "Invalid Python version '{}': expected major.minor or major.minor.patch",
+            pin
+        ));
+    }
+
+    let parse_component = |component: &str| {
+        component.parse::<u32>().map_err(|_| {
+            format!(
+                "Invalid Python version '{}': expected major.minor or major.minor.patch",
+                pin
+            )
+        })
+    };
+
+    let major = parse_component(parts[0])?;
+    let minor = parse_component(parts[1])?;
+    let patch = parts.get(2).map(|part| parse_component(part)).transpose()?;
+    Ok((major, minor, patch))
+}
+
 /// Trait for SDK configurations that provide core repository and mirror information
 /// Default phases used when `phases:` is absent from sdk.yml.
 pub fn default_phases() -> Vec<String> {
@@ -1075,12 +1129,22 @@ pub struct SdkConfig {
     /// Optional direnv integration — generates .envrc and creates a Python venv.
     #[serde(default)]
     pub direnv: Option<DirenvConfig>,
+    /// Optional workspace Python interpreter pin.
+    #[serde(default)]
+    pub python: Option<PythonConfig>,
     /// Top-level targets for custom phases named in `phases:` (e.g. a
     /// `prune:` key next to `build:`), in the same forms as the standard
     /// phases. Collected from every top-level key that is not a known
     /// field; keys whose value is not a valid target are ignored.
     #[serde(flatten, default, deserialize_with = "deserialize_custom_phases")]
     pub custom_phases: HashMap<String, SdkTarget>,
+}
+
+impl SdkConfig {
+    /// Effective concrete Python request, when the target declares one.
+    pub fn python_version(&self) -> Option<&str> {
+        self.python.as_ref().map(|cfg| cfg.version.as_str())
+    }
 }
 
 /// Collect unrecognised top-level keys as custom phase targets, silently
