@@ -150,7 +150,7 @@ fn main() {
             verbose,
             cert_validation,
         } => {
-            handle_update_command(UpdateOptions {
+            if !handle_update_command(UpdateOptions {
                 no_mirror: *no_mirror,
                 mirror_override: mirror.clone(),
                 match_pattern: r#match.as_deref(),
@@ -159,7 +159,9 @@ fn main() {
                 all: *all,
                 verbose: *verbose,
                 _cert_validation: cert_validation.as_deref(),
-            });
+            }) {
+                std::process::exit(1);
+            }
         }
         Commands::Makefile {
             no_dividers,

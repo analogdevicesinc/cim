@@ -939,6 +939,17 @@ fn symlink_targets(link: &Path, expected_target: &Path) -> io::Result<bool> {
     Ok(actual == expected_target)
 }
 
+fn process_output_details(output: &std::process::Output) -> String {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    match (stdout.trim().is_empty(), stderr.trim().is_empty()) {
+        (true, true) => "command produced no output".to_string(),
+        (true, false) => stderr.trim().to_string(),
+        (false, true) => stdout.trim().to_string(),
+        (false, false) => format!("{}\n{}", stdout.trim(), stderr.trim()),
+    }
+}
+
 fn read_python_version(python: &Path) -> Result<String, Box<dyn std::error::Error>> {
     let output = std::process::Command::new(python)
         .args([
@@ -950,7 +961,7 @@ fn read_python_version(python: &Path) -> Result<String, Box<dyn std::error::Erro
         return Err(format!(
             "Failed to query Python interpreter {}: {}",
             python.display(),
-            String::from_utf8_lossy(&output.stderr).trim()
+            process_output_details(&output)
         )
         .into());
     }
@@ -1194,7 +1205,7 @@ impl PythonBackend {
                 if !output.status.success() {
                     return Err(format!(
                         "Failed to create virtual environment with uv:\n{}",
-                        String::from_utf8_lossy(&output.stderr)
+                        process_output_details(&output)
                     )
                     .into());
                 }
@@ -1213,7 +1224,7 @@ impl PythonBackend {
                 if !output.status.success() {
                     return Err(format!(
                         "Failed to create virtual environment:\n{}",
-                        String::from_utf8_lossy(&output.stderr)
+                        process_output_details(&output)
                     )
                     .into());
                 }
@@ -1227,7 +1238,7 @@ impl PythonBackend {
                 if !ensurepip_output.status.success() {
                     return Err(format!(
                         "Failed ensure pip in virtual environment:\n{}",
-                        String::from_utf8_lossy(&ensurepip_output.stderr)
+                        process_output_details(&ensurepip_output)
                     )
                     .into());
                 }
@@ -1238,7 +1249,7 @@ impl PythonBackend {
                 if !upgrade_pip_output.status.success() {
                     return Err(format!(
                         "Failed to upgrade pip in virtual environment:\n{}",
-                        String::from_utf8_lossy(&upgrade_pip_output.stderr)
+                        process_output_details(&upgrade_pip_output)
                     )
                     .into());
                 }
@@ -2660,11 +2671,145 @@ mod tests {
         assert!(!python_version_matches("3.13.7a2", "3.13").unwrap());
     }
 
+    #[test]
+    fn test_mirror_venv_path_is_version_isolated() {
+        let mirror = PathBuf::from("/tmp/cim-mirror");
+
+        assert_eq!(
+            mirror_venv_dir_for_request(&mirror, None),
+            mirror.join(".venv")
+        );
+        assert_eq!(
+            mirror_venv_dir_for_request(&mirror, Some("3.13")),
+            mirror.join(".venvs").join("python-3-13")
+        );
+        assert_eq!(
+            mirror_venv_dir_for_request(&mirror, Some("3.13.7")),
+            mirror.join(".venvs").join("python-3-13-7")
+        );
+        assert_ne!(
+            mirror_venv_dir_for_request(&mirror, Some("3.13")),
+            mirror_venv_dir_for_request(&mirror, Some("3.14"))
+        );
+    }
+
     // Test helper function to create a temporary workspace
     fn create_test_workspace() -> (TempDir, PathBuf) {
         let temp_dir = TempDir::new().expect("Failed to create temp dir");
         let workspace_path = temp_dir.path().to_path_buf();
         (temp_dir, workspace_path)
+    }
+
+    #[cfg(unix)]
+    fn write_fake_venv_python(venv_dir: &Path, version: &str) {
+        use std::os::unix::fs::PermissionsExt;
+
+        let python = get_venv_python_path(venv_dir);
+        fs::create_dir_all(python.parent().unwrap()).unwrap();
+        fs::write(&python, format!("#!/bin/sh\necho '{version}'\n")).unwrap();
+        fs::set_permissions(python, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_existing_venv_accepts_matching_minor_and_rejects_different_patch() {
+        let (_temp_dir, workspace_path) = create_test_workspace();
+        let venv_dir = workspace_path.join(".venv");
+        write_fake_venv_python(&venv_dir, "3.13.7");
+
+        assert!(existing_venv_matches_request(&venv_dir, Some("3.13")).unwrap());
+        assert!(existing_venv_matches_request(&venv_dir, Some("3.13.7")).unwrap());
+        let err = existing_venv_matches_request(&venv_dir, Some("3.13.8")).unwrap_err();
+        assert!(err.to_string().contains("uses Python 3.13.7"));
+        assert!(err.to_string().contains("--force"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_broken_pinned_venv_is_repairable_but_mismatch_is_not() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (_temp_dir, workspace_path) = create_test_workspace();
+        let venv_dir = workspace_path.join(".venv");
+        let python = get_venv_python_path(&venv_dir);
+        fs::create_dir_all(python.parent().unwrap()).unwrap();
+        fs::write(&python, "#!/bin/sh\nexit 1\n").unwrap();
+        fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(!existing_venv_matches_request(&venv_dir, Some("3.13")).unwrap());
+
+        write_fake_venv_python(&venv_dir, "3.14.1");
+        let err = existing_venv_matches_request(&venv_dir, Some("3.13")).unwrap_err();
+        assert!(err.to_string().contains("requires Python 3.13"));
+    }
+
+    #[test]
+    fn test_installed_python_resolution_never_falls_back_from_pin() {
+        let err = resolve_installed_python("99.99", None).unwrap_err();
+
+        assert!(err.to_string().contains("Python 99.99 is required"));
+        assert!(err
+            .to_string()
+            .contains("no matching installed interpreter was found"));
+    }
+
+    #[test]
+    fn test_pinned_venv_creation_uses_requested_host_version() {
+        let host_python = PathBuf::from(python_command());
+        let host_version = read_python_version(&host_python).unwrap();
+        let parsed = config::parse_python_version_pin(&host_version).unwrap();
+        let request = format!("{}.{}", parsed.0, parsed.1);
+        let (_temp_dir, workspace_path) = create_test_workspace();
+        let venv_dir = workspace_path.join(".venv");
+
+        run_python_venv_creation(&venv_dir, Some(&request), None).unwrap();
+
+        let venv_version = read_python_version(&get_venv_python_path(&venv_dir)).unwrap();
+        assert!(python_version_matches(&venv_version, &request).unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_stdlib_backend_reports_python_stdout_on_creation_failure() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (_temp_dir, workspace_path) = create_test_workspace();
+        let fake_python = workspace_path.join("python");
+        fs::write(
+            &fake_python,
+            "#!/bin/sh\necho 'ensurepip is not available for this interpreter'\nexit 1\n",
+        )
+        .unwrap();
+        fs::set_permissions(&fake_python, fs::Permissions::from_mode(0o755)).unwrap();
+        let backend = PythonBackend::Pip {
+            python: Some(fake_python),
+        };
+
+        let err = backend
+            .create_venv(&workspace_path.join(".venv"))
+            .unwrap_err();
+
+        assert!(err.to_string().contains("ensurepip is not available"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_direct_venv_mismatch_is_preserved_without_force() {
+        let (_temp_dir, workspace_path) = create_test_workspace();
+        let (_mirror_temp_dir, mirror_path) = create_test_workspace();
+        let venv_dir = workspace_path.join(".venv");
+        write_fake_venv_python(&venv_dir, "3.14.1");
+        let python_before = fs::read(get_venv_python_path(&venv_dir)).unwrap();
+
+        let manager =
+            VenvManager::new(workspace_path, mirror_path).with_python_version(Some("3.13"));
+        let err = manager.create_venv_direct(false).unwrap_err();
+
+        assert!(err.to_string().contains("requires Python 3.13"));
+        assert_eq!(
+            fs::read(get_venv_python_path(&venv_dir)).unwrap(),
+            python_before
+        );
     }
 
     #[test]

@@ -23,8 +23,8 @@ mod common;
 
 use common::{create_complex_sdk_config, create_minimal_sdk_config};
 use dsdk_cli::config::{
-    CopyFileConfig, GitConfig, InstallConfig, MakefileInclude, MakefileIncludeConfig, SdkTarget,
-    ToolchainConfig,
+    CopyFileConfig, GitConfig, InstallConfig, MakefileInclude, MakefileIncludeConfig, PythonConfig,
+    SdkTarget, ToolchainConfig,
 };
 use dsdk_cli::overlay::{
     apply_overlay, compute_owned_entries, merge_copy_files, merge_gits, merge_install,
@@ -497,6 +497,36 @@ fn test_apply_overlay_missing_overlay_is_noop_on_lists() {
     let merged = apply_overlay(base, derived, &OverlayConfig::default())
         .expect("apply_overlay should succeed");
     assert_eq!(merged.gits.len(), base_len);
+}
+
+#[test]
+fn test_apply_overlay_inherits_base_python_version() {
+    let mut base = create_minimal_sdk_config();
+    base.python = Some(PythonConfig {
+        version: "3.13".to_string(),
+    });
+
+    let merged = apply_overlay(base, create_minimal_sdk_config(), &OverlayConfig::default())
+        .expect("apply_overlay should succeed");
+
+    assert_eq!(merged.python_version(), Some("3.13"));
+}
+
+#[test]
+fn test_apply_overlay_derived_python_version_overrides_base() {
+    let mut base = create_minimal_sdk_config();
+    base.python = Some(PythonConfig {
+        version: "3.13".to_string(),
+    });
+    let mut derived = create_minimal_sdk_config();
+    derived.python = Some(PythonConfig {
+        version: "3.14.2".to_string(),
+    });
+
+    let merged = apply_overlay(base, derived, &OverlayConfig::default())
+        .expect("apply_overlay should succeed");
+
+    assert_eq!(merged.python_version(), Some("3.14.2"));
 }
 
 // ---------------------------------------------------------------------

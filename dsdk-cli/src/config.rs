@@ -2335,6 +2335,65 @@ gits:
     }
 
     #[test]
+    fn test_python_version_pin_parsing_and_normalization() {
+        assert_eq!(parse_python_version_pin("3.13").unwrap(), (3, 13, None));
+        assert_eq!(
+            parse_python_version_pin(" 3.13.7 ").unwrap(),
+            (3, 13, Some(7))
+        );
+
+        let config: SdkConfig = noyalib::from_str("gits: []\npython:\n  version: ' 3.13.07 '\n")
+            .expect("Python pin should parse");
+        assert_eq!(config.python_version(), Some("3.13.7"));
+    }
+
+    #[test]
+    fn test_python_version_pin_rejects_non_exact_versions() {
+        for pin in [
+            "",
+            "3",
+            "3.13.7.1",
+            "3.13+",
+            ">=3.13",
+            "3.13.*",
+            "3.13rc1",
+            "3.13.7rc1",
+            "python3.13",
+            "3.x",
+        ] {
+            assert!(
+                parse_python_version_pin(pin).is_err(),
+                "{pin:?} should not be accepted as an exact Python pin"
+            );
+        }
+    }
+
+    #[test]
+    fn test_python_config_preserves_unrelated_custom_phases() {
+        let config: SdkConfig = noyalib::from_str(
+            "gits: []\npython:\n  version: '3.13'\nverify:\n  commands:\n    - echo ok\n",
+        )
+        .expect("manifest should parse");
+
+        assert_eq!(config.python_version(), Some("3.13"));
+        assert!(config.custom_phases.contains_key("verify"));
+        assert!(!config.custom_phases.contains_key("python"));
+    }
+
+    #[test]
+    fn test_reserved_python_key_requires_python_config_shape() {
+        let err = noyalib::from_str::<SdkConfig>(
+            "gits: []\npython:\n  commands:\n    - echo not-a-python-config\n",
+        )
+        .expect_err("python should be reserved for interpreter selection");
+
+        assert!(
+            err.to_string().contains("version"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
     fn test_load_config_invalid() {
         let dir = tempdir().unwrap();
         let file_path = dir.path().join("bad.yml");

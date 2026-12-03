@@ -360,9 +360,19 @@ pub fn mark_direnv_file_managed(workspace_path: &Path) -> Result<(), Box<dyn std
 pub fn workspace_marker_manages_direnv(
     workspace_path: &Path,
 ) -> Result<bool, Box<dyn std::error::Error>> {
+    Ok(workspace_marker_direnv_ownership(workspace_path)? == Some(true))
+}
+
+/// Return the explicit `.envrc` ownership state from the workspace marker.
+///
+/// `None` distinguishes markers written before CIM tracked file ownership from
+/// an explicit user-managed state.
+pub fn workspace_marker_direnv_ownership(
+    workspace_path: &Path,
+) -> Result<Option<bool>, Box<dyn std::error::Error>> {
     let content = fs::read_to_string(workspace_path.join(WORKSPACE_MARKER_FILE))?;
     let marker: WorkspaceMarker = noyalib::from_str(&content)?;
-    Ok(marker.direnv_file_managed.unwrap_or(false))
+    Ok(marker.direnv_file_managed)
 }
 
 /// Recursively copy all files and directories from src to dst
@@ -1950,6 +1960,39 @@ mod tests {
 
         let err = sync_python_version_file(&workspace_path, Some("3.13")).unwrap_err();
         assert!(err.to_string().contains("user-managed"));
+    }
+
+    #[test]
+    fn test_sync_python_version_file_does_not_claim_matching_user_file() {
+        let (_temp_dir, workspace_path) = create_test_workspace();
+        create_test_workspace_marker(&workspace_path);
+        let version_file = workspace_path.join(".python-version");
+        fs::write(&version_file, "3.13\n").unwrap();
+
+        sync_python_version_file(&workspace_path, Some("3.13")).unwrap();
+        sync_python_version_file(&workspace_path, None).unwrap();
+
+        assert_eq!(fs::read_to_string(version_file).unwrap(), "3.13\n");
+        assert_eq!(
+            noyalib::from_str::<WorkspaceMarker>(
+                &fs::read_to_string(workspace_path.join(WORKSPACE_MARKER_FILE)).unwrap()
+            )
+            .unwrap()
+            .python_version_file_managed,
+            None
+        );
+    }
+
+    #[test]
+    fn test_sync_python_version_file_updates_managed_pin() {
+        let (_temp_dir, workspace_path) = create_test_workspace();
+        create_test_workspace_marker(&workspace_path);
+        let version_file = workspace_path.join(".python-version");
+
+        sync_python_version_file(&workspace_path, Some("3.13")).unwrap();
+        sync_python_version_file(&workspace_path, Some("3.14.2")).unwrap();
+
+        assert_eq!(fs::read_to_string(version_file).unwrap(), "3.14.2\n");
     }
 
     #[test]

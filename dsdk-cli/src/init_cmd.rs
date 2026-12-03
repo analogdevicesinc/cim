@@ -1025,6 +1025,32 @@ fn render_direnv_content(
     }
 }
 
+fn render_legacy_direnv_content(venv: &str, symlink: bool) -> String {
+    if symlink {
+        format!(
+            "if [ -L \"{venv}\" ] ; then\n  _venv_target=\"$(readlink \"{venv}\")\"\n  case \"$_venv_target\" in\n    /*) ;;\n    *) _venv_target=\"$(cd \"$(dirname \"{venv}\")\" && pwd)/$_venv_target\" ;;\n  esac\n  if [ ! -d \"$_venv_target\" ] ; then\n    python3 -m venv \"$_venv_target\"\n  fi\nelif [ ! -d \"{venv}\" ] ; then\n  python3 -m venv {venv}\nfi\n. {venv}/bin/activate\n"
+        )
+    } else {
+        format!(
+            "if [ ! -d \"{venv}\" ] ; then\n  python3 -m venv {venv}\nfi\n. {venv}/bin/activate\n"
+        )
+    }
+}
+
+pub(crate) fn workspace_direnv_file_is_refreshable(
+    workspace_path: &Path,
+    venv: &str,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    match dsdk_cli::workspace::workspace_marker_direnv_ownership(workspace_path)? {
+        Some(managed) => Ok(managed),
+        None => {
+            let current = std::fs::read_to_string(workspace_path.join(".envrc"))?;
+            Ok(current == render_legacy_direnv_content(venv, false)
+                || current == render_legacy_direnv_content(venv, true))
+        }
+    }
+}
+
 pub(crate) fn setup_direnv(
     workspace_path: &std::path::Path,
     direnv_cfg: &dsdk_cli::config::DirenvConfig,
@@ -1044,7 +1070,7 @@ pub(crate) fn setup_direnv(
     }
     if envrc_path.exists()
         && marker_path.exists()
-        && !dsdk_cli::workspace::workspace_marker_manages_direnv(workspace_path)?
+        && !workspace_direnv_file_is_refreshable(workspace_path, direnv_cfg.venv_path_or_default())?
     {
         return Err(format!(
             "{} is user-managed and will not be overwritten",
@@ -1053,12 +1079,23 @@ pub(crate) fn setup_direnv(
         .into());
     }
 
-    let envrc_existed = envrc_path.exists();
+    let previous_envrc = envrc_path
+        .exists()
+        .then(|| std::fs::read_to_string(&envrc_path))
+        .transpose()?;
     std::fs::write(&envrc_path, &envrc_content)?;
     if marker_path.exists() {
         if let Err(e) = dsdk_cli::workspace::mark_direnv_file_managed(workspace_path) {
-            if !envrc_existed {
-                let _ = std::fs::remove_file(&envrc_path);
+            let rollback_result = match previous_envrc {
+                Some(content) => std::fs::write(&envrc_path, content).map_err(|rollback| {
+                    format!("Failed to restore {}: {rollback}", envrc_path.display())
+                }),
+                None => std::fs::remove_file(&envrc_path).map_err(|rollback| {
+                    format!("Failed to remove {}: {rollback}", envrc_path.display())
+                }),
+            };
+            if let Err(rollback) = rollback_result {
+                return Err(format!("{e}; {rollback}").into());
             }
             return Err(e);
         }
@@ -2473,6 +2510,29 @@ mod tests {
         (temp_dir, workspace_path)
     }
 
+    fn write_test_workspace_marker(workspace_path: &Path, direnv_file_managed: Option<bool>) {
+        let ownership = direnv_file_managed
+            .map(|managed| format!("direnv_file_managed: {managed}\n"))
+            .unwrap_or_default();
+        fs::write(
+            workspace_path.join(".workspace"),
+            format!(
+                "workspace_version: '1'\n\
+                 created_at: '0'\n\
+                 config_file: sdk.yml\n\
+                 target: test\n\
+                 target_version: latest\n\
+                 config_sha256: test\n\
+                 mirror_path: /tmp/mirror\n\
+                 cim_version: test\n\
+                 cim_sha256: test\n\
+                 cim_commit: test\n\
+                 {ownership}"
+            ),
+        )
+        .unwrap();
+    }
+
     #[test]
     fn test_setup_direnv_non_symlink_content() {
         let (_temp_dir, workspace_path) = create_test_workspace();
@@ -2556,6 +2616,91 @@ mod tests {
         assert_eq!(
             fs::read_to_string(envrc_path).unwrap(),
             "user configuration\n"
+        );
+    }
+
+    #[test]
+    fn test_setup_direnv_migrates_exact_legacy_content() {
+        for symlink in [false, true] {
+            let (_temp_dir, workspace_path) = create_test_workspace();
+            let direnv_cfg = DirenvConfig {
+                used: true,
+                venv_path: None,
+            };
+            write_test_workspace_marker(&workspace_path, None);
+            let envrc_path = workspace_path.join(".envrc");
+            fs::write(&envrc_path, render_legacy_direnv_content(".venv", symlink)).unwrap();
+
+            setup_direnv(&workspace_path, &direnv_cfg, symlink, Some("3.13")).unwrap();
+
+            let envrc = fs::read_to_string(envrc_path).unwrap();
+            assert!(envrc.contains("Python 3.13 environment is missing"));
+            assert!(!envrc.contains("python3 -m venv"));
+            assert!(dsdk_cli::workspace::workspace_marker_manages_direnv(&workspace_path).unwrap());
+        }
+    }
+
+    #[test]
+    fn test_setup_direnv_preserves_edited_legacy_content() {
+        let (_temp_dir, workspace_path) = create_test_workspace();
+        let direnv_cfg = DirenvConfig {
+            used: true,
+            venv_path: None,
+        };
+        write_test_workspace_marker(&workspace_path, None);
+        let envrc_path = workspace_path.join(".envrc");
+        let mut envrc = render_legacy_direnv_content(".venv", false);
+        envrc.push_str("export USER_SETTING=1\n");
+        fs::write(&envrc_path, &envrc).unwrap();
+
+        let err = setup_direnv(&workspace_path, &direnv_cfg, false, Some("3.13")).unwrap_err();
+
+        assert!(err.to_string().contains("user-managed"));
+        assert_eq!(fs::read_to_string(envrc_path).unwrap(), envrc);
+        assert!(!dsdk_cli::workspace::workspace_marker_manages_direnv(&workspace_path).unwrap());
+    }
+
+    #[test]
+    fn test_setup_direnv_honors_explicit_unmanaged_marker() {
+        let (_temp_dir, workspace_path) = create_test_workspace();
+        let direnv_cfg = DirenvConfig {
+            used: true,
+            venv_path: None,
+        };
+        write_test_workspace_marker(&workspace_path, Some(false));
+        let envrc_path = workspace_path.join(".envrc");
+        let envrc = render_legacy_direnv_content(".venv", false);
+        fs::write(&envrc_path, &envrc).unwrap();
+
+        let err = setup_direnv(&workspace_path, &direnv_cfg, false, Some("3.13")).unwrap_err();
+
+        assert!(err.to_string().contains("user-managed"));
+        assert_eq!(fs::read_to_string(envrc_path).unwrap(), envrc);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_setup_direnv_restores_legacy_file_when_marker_write_fails() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (_temp_dir, workspace_path) = create_test_workspace();
+        let direnv_cfg = DirenvConfig {
+            used: true,
+            venv_path: None,
+        };
+        write_test_workspace_marker(&workspace_path, None);
+        let marker_path = workspace_path.join(".workspace");
+        let envrc_path = workspace_path.join(".envrc");
+        let legacy_envrc = render_legacy_direnv_content(".venv", false);
+        fs::write(&envrc_path, &legacy_envrc).unwrap();
+        fs::set_permissions(&marker_path, fs::Permissions::from_mode(0o444)).unwrap();
+
+        let err = setup_direnv(&workspace_path, &direnv_cfg, false, Some("3.13")).unwrap_err();
+
+        assert_eq!(fs::read_to_string(envrc_path).unwrap(), legacy_envrc);
+        assert!(
+            err.to_string().contains("Permission denied"),
+            "unexpected error: {err}"
         );
     }
 
