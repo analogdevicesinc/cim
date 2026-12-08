@@ -9,7 +9,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::init_cmd::{filtered_sdk_config_for_makefile, parse_group_list};
+use crate::init_cmd::{compile_match_regex, filtered_sdk_config_for_makefile, parse_group_list};
 use dsdk_cli::workspace::{
     load_config_with_extends, require_workspace_config, WorkspaceMarker, WORKSPACE_MARKER_FILE,
 };
@@ -63,28 +63,39 @@ pub(crate) fn handle_makefile_command(
         effective_no_dividers = true;
     }
 
+    // Read the marker written by `cim init`/`cim update` once.
+    let marker_path = workspace_path.join(WORKSPACE_MARKER_FILE);
+    let marker = std::fs::read_to_string(&marker_path)
+        .ok()
+        .and_then(|content| noyalib::from_str::<WorkspaceMarker>(&content).ok());
+
     // Determine group selection: CLI flags take precedence over the group
-    // selection stored in the workspace marker by `cim init`/`cim update`.
+    // selection stored in the marker.
     let (effective_include_groups, effective_exclude_groups): (Option<String>, Option<String>) =
         if include_group.is_some() || exclude_group.is_some() {
             (include_group, exclude_group)
         } else {
-            let marker_path = workspace_path.join(WORKSPACE_MARKER_FILE);
-            if marker_path.exists() {
-                match std::fs::read_to_string(&marker_path) {
-                    Ok(content) => {
-                        let marker = noyalib::from_str::<WorkspaceMarker>(&content).ok();
-                        (
-                            marker.as_ref().and_then(|m| m.include_groups.clone()),
-                            marker.as_ref().and_then(|m| m.exclude_groups.clone()),
-                        )
-                    }
-                    Err(_) => (None, None),
-                }
-            } else {
-                (None, None)
-            }
+            (
+                marker.as_ref().and_then(|m| m.include_groups.clone()),
+                marker.as_ref().and_then(|m| m.exclude_groups.clone()),
+            )
         };
+
+    // The --match pattern is only stored in the marker. An invalid pattern
+    // is a warning, not an error.
+    let match_regex = marker
+        .as_ref()
+        .and_then(|m| m.match_pattern.as_deref())
+        .and_then(|pattern| match compile_match_regex(pattern) {
+            Ok(regex) => Some(regex),
+            Err(e) => {
+                messages::error(&format!(
+                    "Warning: ignoring stored match pattern '{}': {}",
+                    pattern, e
+                ));
+                None
+            }
+        });
 
     let include_groups = effective_include_groups
         .as_deref()
@@ -95,8 +106,12 @@ pub(crate) fn handle_makefile_command(
         .map(parse_group_list)
         .unwrap_or_default();
 
-    let makefile_sdk_config =
-        filtered_sdk_config_for_makefile(&sdk_config, &None, &include_groups, &exclude_groups);
+    let makefile_sdk_config = filtered_sdk_config_for_makefile(
+        &sdk_config,
+        &match_regex,
+        &include_groups,
+        &exclude_groups,
+    );
 
     let dividers = !effective_no_dividers;
     let makefile = generate_makefile_content(&makefile_sdk_config, dividers, Some(&workspace_path));
