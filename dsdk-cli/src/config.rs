@@ -231,7 +231,8 @@ fn sdk_target_from_value(value: Option<SdkTargetValue>) -> Option<SdkTarget> {
                 }
                 StringOrVecCommands::Vec(v) => v,
             };
-            if cmd_vec.is_empty() {
+            let has_deps = depends_on.as_ref().is_some_and(|d| !d.is_empty());
+            if cmd_vec.is_empty() && !has_deps {
                 None
             } else {
                 Some(SdkTarget::CommandsWithDeps {
