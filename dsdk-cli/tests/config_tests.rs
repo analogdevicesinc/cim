@@ -113,6 +113,26 @@ gits:
 }
 
 #[test]
+fn test_load_config_phase_target_with_empty_commands_keeps_depends_on() {
+    let fixture = TestFixture::new();
+    let config_path = fixture.path().join("sdk.yml");
+    fixture.write_file(
+        "sdk.yml",
+        "gits: []\nenvsetup:\n  commands: []\n  depends_on:\n    - install-a\n\
+         build:\n  commands: []\n",
+    );
+
+    let loaded = load_config(&config_path).expect("Should load config");
+    let envsetup = loaded.envsetup.expect("envsetup with depends_on is kept");
+    assert!(envsetup.commands().is_empty());
+    assert_eq!(envsetup.depends_on(), Some(&["install-a".to_string()][..]));
+    assert!(
+        loaded.build.is_none(),
+        "an empty phase target is still unset"
+    );
+}
+
+#[test]
 fn test_load_config_with_python_deps() {
     let fixture = TestFixture::new();
     let config_path = fixture.path().join("sdk.yml");
