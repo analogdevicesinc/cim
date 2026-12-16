@@ -84,6 +84,12 @@ behaviour differs by field type:
 Key functions in `dsdk-cli/src/`:
 - `makefile.rs` — `render_command_for_makefile()`: `${{ VAR }}` →
   `$(VAR)` for use in Makefile recipes and `-include` directives.
+- `makefile.rs` — `fragment_candidates()`/`fragment_files_in_use()`:
+  `build_folder:` is a list whose later entry wins: `fragment_folders()`
+  returns it reversed, as the search order, and the first folder there
+  with `<git>.mk` provides it (a derived `build_folder:` replaces the
+  base's; there is no `${{ INHERIT }}` for it); shadowed fragments it
+  `include`s are also scanned for `<git>-<phase>` targets.
 - `makefile.rs` — `resolve_build_folder_for_check()`: resolves a
   `build_folder` or similar path field for FS probing; handles
   relative, absolute, and `${{ WORKSPACE }}` forms.
@@ -135,10 +141,10 @@ Scalar sections (`envsetup`/`build`/`test`/`clean`/`flash`/`help`/
 overrides. The phase targets (custom phases too, merged per phase name)
 and `makefile_include:` can include the base's list with
 `${{ INHERIT }}` as a list item of their `commands:`/`depends_on:`
-(`files:`/`exclude:`) via `merge_phase_target()`/
-`merge_makefile_include()` (`INHERIT_MARKER`). The marker is resolved at
-merge time against the already merged level below, never reaches the
-Makefile, is
+(`files:`/`exclude:`) via
+`merge_phase_target()`/`merge_makefile_include()` (`INHERIT_MARKER`). The
+marker is resolved at merge time against the already merged level below,
+never reaches the Makefile, is
 rejected by `validate_inherit_usage()` (called from `load_config()`) in a
 target without `extends:` and outside the phase targets (custom ones too)/`makefile_include:`, and a manifest variable named `INHERIT` is
 reserved. Transitional: a `makefile_include:` or `envsetup:` without the

@@ -1123,12 +1123,15 @@ fn strip_removed_install_refs(base: &mut SdkConfig, derived: &SdkConfig, overlay
 /// derived target's own new entries, merged with `base`'s list by
 /// concatenation (a name/dest collision with a base entry is a hard error;
 /// use the `overlay:` key's `modify:` to change a base entry instead).
+/// `build_folder:` in `derived` replaces the base's as a whole.
 /// `makefile_include:` and the phase targets (envsetup/build/test/clean/
-/// flash/help) in `derived` replace the value inherited from `base` as a whole, unless they use
-/// `${{ INHERIT }}` to include the base's list (see `merge_phase_target`
-/// and, for `makefile_include:` and `envsetup:`, `merge_makefile_include`
-/// and `merge_envsetup`, which still merge implicitly for now). The remaining scalar sections
-/// (build_folder/direnv/phases) override the inherited value when present.
+/// flash/help) in `derived` replace the value inherited from `base` as a
+/// whole, unless they use `${{ INHERIT }}` to include the base's list (see
+/// `merge_phase_target` and, for
+/// `makefile_include:` and `envsetup:`, `merge_makefile_include` and
+/// `merge_envsetup`, which still merge implicitly for now). The remaining
+/// scalar sections (direnv/phases) override the inherited value when
+/// present.
 /// Inherited references to install steps that the overlay removes are
 /// stripped first (see `strip_removed_install_refs`), so they never come
 /// back through `${{ INHERIT }}`.

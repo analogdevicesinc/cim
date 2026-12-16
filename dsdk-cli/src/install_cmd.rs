@@ -141,7 +141,7 @@ fn handle_install_pip(workspace_path: &Path, sdk_config: &config::SdkConfig, arg
         &sdk_config.gits,
         &include_groups,
         &exclude_groups,
-        sdk_config.build_folder.as_deref(),
+        &sdk_config.build_folder,
     );
 
     // Announce non-default flags once up front instead of letting every
