@@ -277,6 +277,25 @@ pub enum Commands {
         /// Show what would be done without changes
         #[arg(short = 'n', long)]
         dry_run: bool,
+        /// Write the release as a standalone target to DIR
+        ///
+        /// Merges the target's extends: chain, freezes every repository
+        /// (like --genconfig, but also the inherited ones) and writes the
+        /// result as a target without extends:/overlay:. DIR must be new or
+        /// empty.
+        #[arg(short = 'F', long, value_name = "DIR")]
+        flatten: Option<PathBuf>,
+        /// Manifest source for --flatten
+        ///
+        /// Defaults to the source recorded in the workspace.
+        #[arg(short, long, value_name = "URL|PATH", requires = "flatten")]
+        source: Option<String>,
+        /// Reject --flatten output that matches these patterns
+        ///
+        /// A file with one regex per line. Nothing is written if any file
+        /// path or line in the output matches.
+        #[arg(short, long, value_name = "FILE", requires = "flatten")]
+        deny: Option<PathBuf>,
     },
 
     /// Manage user configuration

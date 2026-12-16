@@ -781,6 +781,37 @@ Create release tags.
 cim release --tag TAG [--include PATTERNS] [--exclude PATTERNS] [--dry-run]
 ```
 
+`--genconfig` also writes a release `sdk.yml` with every repository's
+commit frozen. `--flatten DIR` instead writes the release as a standalone
+target: the target's `extends:` chain is merged (see
+[Flattening a target](#flattening-a-target)), every repository in the
+workspace is frozen (inherited ones too), and nothing in the output
+refers to the base targets. Use it for a release whose receiver must not
+see the base manifests:
+
+```bash
+cim release --tag v1.0.0 --flatten ../customer-manifests/targets/my-sdk \
+    --deny ~/release-deny.txt
+```
+
+The chain is read from the manifest source recorded in the workspace,
+or from `--source`. cim lists every place in the output that still
+mentions a name removed by an overlay, so you can review them. The list
+has one line per file, with the manifests and build files that can break
+the release first, then scripts, then docs and patches. A name that is
+part of a longer one (`foo` in `foo-bar` or `foo.zip`) is not a
+mention. Short, generic names still give false hits, so this list is not
+an error. `--deny`
+takes a file with one regex per line (`#` starts a comment). If any file
+path or line in the output matches one, the release fails and nothing is
+written. DIR must be new or empty.
+
+The list covers only names the overlays removed. A variable, URL or path
+that comes from a base and that the derived target kept is shipped as it
+is, and nothing marks it as coming from a base. For those, `--deny` is
+the only guard, so put in it everything that must not reach the
+receiver, such as the host names and repository paths of the base targets.
+
 #### config
 
 Manage user configuration.
@@ -1566,7 +1597,10 @@ deliberately:
 extends: base-sdk@v2026.10   # or the structured form's version:
 ```
 
-Before bumping, look for a new base entry with the same name (a repository,
+Before bumping, compare the merged result for the old and the new base
+with [`cim release --flatten`](#flattening-a-target), for example by
+temporarily pinning each version, flattening a workspace for each, and
+running `diff -r` on the two outputs. Look for a new base entry with the same name (a repository,
 toolchain or install step) or `dest` (a `copy_files:` entry) as one the
 derived target defines itself. `cim init` and `cim update` stop with an
 error on that until the target renames its own entry, or drops it and
@@ -1736,7 +1770,7 @@ file, of the levels below the one that declares the overlay. The
 declaring level's own file is not changed, so a package can be removed
 from the base and listed again there. As elsewhere, a name the base
 doesn't have is an error, and `keep:` and `remove:` can't both be used in
-a section. `cim install` leaves the dropped packages out.
+a section. `cim install` and `cim release --flatten` apply them alike.
 
 `cim init` never flattens an `extends:` chain to disk — every level's
 original files are copied into the workspace verbatim so they stay
@@ -1762,6 +1796,44 @@ ls -a $HOME/dsdk-overlay-example
 See [`targets/overlay-example`](https://github.com/joabech/cim-manifests/tree/main/targets/overlay-example)
 in the public manifests repository for a complete, working example that
 extends `targets/example`.
+
+#### Flattening a target
+
+`cim release --flatten DIR` writes a target and its whole `extends:`
+chain as one standalone target, without `extends:` or `overlay:`. Use it
+to publish a target without the base targets it is built from. It runs
+from an initialized workspace, resolves the chain from the manifest
+source recorded there, and freezes every repository to the commit
+cloned:
+
+```bash
+cd ~/dsdk-overlay-example
+cim release --flatten /tmp/overlay-example-flat
+# sdk.yml                  <- the merged manifest
+# os-dependencies.yml      <- every level's file combined, base first
+# python-dependencies.yml
+# .cim.yml                 <- exposes the target as a manifest source
+# extra.mk, src/, ...      <- local copy_files sources, from the level
+#                             that declared them
+```
+
+The merge is the same one `cim init` does. In the combined dependency
+files, keys are merged, lists are joined without duplicates, and for any
+other value the derived level wins. `${{ VAR }}` references are kept as
+written, and comments are not carried over. The `sdk.yml` is laid out for
+reading: a blank line between entries and a banner before each section,
+unless `no_dividers = true` is set under `[build]` in the user config (the
+same setting as for the generated Makefile). Files of entries removed with
+`overlay: remove:` are not copied. The output directory must be new or
+empty.
+
+The root `.cim.yml` lists the target next to its `sdk.yml`, so the output
+is a manifest source as it is: `cim init -t NAME -s DIR`, `cim list-targets
+-s DIR` and a further `cim release --flatten` work on it without
+`--manifest-path`.
+It names only the flattened target, never its bases. To publish the target
+in a manifest repository instead, copy the output into its `targets/NAME/`
+folder (without `.cim.yml`).
 
 ---
 

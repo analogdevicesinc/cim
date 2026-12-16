@@ -14,6 +14,7 @@ pub mod dependency_overlay;
 pub mod doc_manager;
 pub mod docker_manager;
 pub mod download;
+pub mod flatten;
 pub mod git_manager;
 pub mod git_operations;
 pub mod host;

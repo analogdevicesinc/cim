@@ -11,6 +11,7 @@
 
 mod bootstrap_cmd;
 mod cli;
+mod flatten_export;
 mod init_cmd;
 mod install_cmd;
 mod makefile;
@@ -30,7 +31,7 @@ use init_cmd::{
 };
 use install_cmd::handle_install_command;
 use makefile::handle_makefile_command;
-use release_cmd::handle_release_command;
+use release_cmd::{handle_release_command, FlattenRelease};
 use update_cmd::{
     handle_config_command, handle_docker_command, handle_list_targets_command,
     handle_update_command, ConfigOptions, UpdateOptions,
@@ -186,8 +187,23 @@ fn main() {
             include,
             exclude,
             dry_run,
+            flatten,
+            source,
+            deny,
         } => {
-            handle_release_command(tag.as_deref(), *genconfig, include, exclude, *dry_run);
+            let flatten = flatten.as_deref().map(|output| FlattenRelease {
+                output,
+                source: source.as_deref(),
+                deny_file: deny.as_deref(),
+            });
+            handle_release_command(
+                tag.as_deref(),
+                *genconfig,
+                include,
+                exclude,
+                *dry_run,
+                flatten.as_ref(),
+            );
         }
         Commands::Config {
             list,
