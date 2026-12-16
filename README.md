@@ -485,8 +485,9 @@ Generate Makefile from sdk.yml (run from workspace). Emits standard
 `sdk-*` targets (`sdk-build`, `sdk-test`, `sdk-clean`, `sdk-flash`,
 `sdk-envsetup`, `sdk-help`) and a target per git repository. Per-git build
 fragment files (`<name>.mk`) are auto-discovered from the directory
-set by `build_folder` (default: `build/`) and added as `-include`
-directives automatically.
+set by `build_folder` (default: `build/`), or, with a list, the last of
+its directories that has one (the later entry wins), and added as
+`-include` directives automatically.
 
 The generated Makefile sets `.DEFAULT_GOAL := all` ahead of the
 `-include` lines, so a bare `make` always runs `all` (`sdk-build`, plus
@@ -626,9 +627,10 @@ cim init -t my-sdk --exclude-group docs,optional
 `--exclude-group` can be combined; a repository must satisfy both to be
 included.
 
-The git that provides the per-git `<build_folder>/<name>.mk` fragments
+The gits that provide the per-git `<build_folder>/<name>.mk` fragments
 (by default the git named `build`, i.e. the one checked out into
-`build_folder`) is always kept, whatever group selection is used.
+`build_folder`; with a list, the git of every listed folder) are always
+kept, whatever group selection is used.
 Without it the workspace would have no `<git>-<phase>` targets.
 `--match` still applies to it as to any other repository.
 
@@ -993,6 +995,9 @@ makefile_include:
 #   build_folder: build                   # workspace-relative (default)
 #   build_folder: ${{ WORKSPACE }}/build  # same, portable Make variable
 #   build_folder: /opt/sdk/fragments      # absolute path
+#   build_folder: [build, build-own]      # the later entry wins: for each
+#                                         # git, the last folder with
+#                                         # <git>.mk provides it
 ################################################################################
 build_folder: build
 
@@ -1451,6 +1456,7 @@ A derived target's `sdk.yml` carries two distinct kinds of content:
   `phases`) are plain whole-value overrides of the base's value; the phase
   targets can opt in to including the base's value with `${{ INHERIT }}`
   (see below). `makefile_include:` follows the same rule.
+  `build_folder:` is always replaced as a whole.
 - **`overlay:`** (a key on the same `sdk.yml`): `remove:`/`keep:`/`modify:`
   operations against content *inherited* from the base. There is no
   `add:` here — anything new goes directly in the sections above instead.
@@ -1630,6 +1636,45 @@ string (`commands: |`) `${{ INHERIT }}` is just a line of its own, and an
 inherited block that contains such a construct stays intact. Don't end
 the line before `${{ INHERIT }}` with `\`, since Make would join it with
 the first inherited line.
+
+#### Build fragments of a derived target
+
+A derived target often needs other build steps than its base, in the
+base's `<git>.mk` fragments or in fragments of its own. Rather than
+forking the base's fragment repository onto a branch, keep only the
+fragments the target adds or changes in a small repository of its own,
+and list its folder after the base's:
+
+```yaml
+extends: base-sdk
+gits:
+  - name: build-my-target          # holds only this target's fragments
+    url: https://example.com/build-my-target.git
+    commit: main
+build_folder:
+  - build                          # the base's fragment folder
+  - build-my-target                # listed last, so it wins
+```
+
+The later entry wins: for each repository, the last folder that has a
+`<git>.mk` provides it. A derived `build_folder:` replaces the base's as
+a whole, so list the base's folder too; every other repository keeps the base's fragment, and the base's
+fragment repository keeps following its own branch. A fragment of the
+derived target can replace the base's, or `include` it and add to it:
+
+```makefile
+# build-my-target/zephyr.mk
+include $(WORKSPACE)/build/zephyr.mk     # keep the base's zephyr-* targets
+
+zephyr-flash:
+	west flash -d $(WORKSPACE)/out/zephyr
+```
+
+`cim makefile` reads the fragment in use, and any shadowed one it
+includes, to find the `<git>-<phase>` targets for the `sdk-<phase>`
+targets. A fragment that does not include the base's one hides the
+base's targets. Make warns about a recipe that is defined twice, so add
+new targets in the derived fragment instead of redefining the base's.
 
 When an overlay removes an install step with `install: remove:`, cim
 also drops the base's references to it (`install-<name>` in the phase

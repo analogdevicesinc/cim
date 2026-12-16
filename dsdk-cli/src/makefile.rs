@@ -166,11 +166,12 @@ fn resolve_build_folder_for_check(
     }
 }
 
-/// Discover `<build_folder>/<name>.mk` files for each git in the config.
+/// Discover the `<name>.mk` fragment for each git in the config.
 ///
-/// `build_folder` is the raw string from sdk.yml's `build_folder:` key.  It
-/// may be:
-/// - `None` — use the default `"build"` directory (backward-compatible).
+/// `folders` are the fragment folders in search order, the one that wins
+/// first (see [`config::fragment_folders`]; that is the reverse of the
+/// `build_folder:` list, whose later entry wins). For each git, the first
+/// folder here that has `<name>.mk` provides it. Each folder may be:
 /// - A plain relative path (`"mk-files"`) — resolved relative to the workspace.
 /// - An absolute path (`"/opt/sdk/fragments"`) — used directly.
 /// - A manifest-variable reference (`"${{ WORKSPACE }}/mk-files"`) — the
@@ -187,22 +188,104 @@ fn resolve_build_folder_for_check(
 fn discover_git_mk_files(
     workspace_path: &std::path::Path,
     gits: &[config::GitConfig],
-    build_folder: Option<&str>,
+    folders: &[String],
     exclude: &[String],
 ) -> Vec<String> {
-    let folder = build_folder.unwrap_or("build");
-    let dir_for_check = resolve_build_folder_for_check(workspace_path, folder);
     gits.iter()
         .filter(|git| !exclude.iter().any(|n| n == &git.name))
         .filter_map(|git| {
-            let mk_path = dir_for_check.join(format!("{}.mk", git.name));
-            if mk_path.exists() {
-                Some(format!("{}/{}.mk", folder, git.name))
-            } else {
-                None
-            }
+            let candidates = fragment_candidates(workspace_path, folders, &git.name);
+            candidates.into_iter().next().map(|(include, _)| include)
         })
         .collect()
+}
+
+/// Every existing `<name>.mk` for `git_name` in `folders`, in search
+/// order, as (include path as written in the Makefile, path on disk). The
+/// first one is the one that is used; the others are shadowed by it.
+fn fragment_candidates(
+    workspace_path: &std::path::Path,
+    folders: &[String],
+    git_name: &str,
+) -> Vec<(String, std::path::PathBuf)> {
+    folders
+        .iter()
+        .filter_map(|folder| {
+            let path = resolve_build_folder_for_check(workspace_path, folder)
+                .join(format!("{}.mk", git_name));
+            path.exists()
+                .then(|| (format!("{}/{}.mk", folder, git_name), path))
+        })
+        .collect()
+}
+
+/// The fragment files that make up `git_name`'s targets: the one in use,
+/// plus every shadowed one it `include`s (directly or through another
+/// shadowed one). A derived target's fragment can wrap the base's this way
+/// and add to it.
+fn fragment_files_in_use(
+    workspace_path: &std::path::Path,
+    folders: &[String],
+    git_name: &str,
+) -> Vec<std::path::PathBuf> {
+    let candidates: Vec<std::path::PathBuf> =
+        fragment_candidates(workspace_path, folders, git_name)
+            .into_iter()
+            .map(|(_, path)| path)
+            .collect();
+    let Some(first) = candidates.first() else {
+        return Vec::new();
+    };
+    let same = |a: &std::path::Path, b: &std::path::Path| match (a.canonicalize(), b.canonicalize())
+    {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    };
+    let mut in_use = vec![first.clone()];
+    let mut i = 0;
+    while i < in_use.len() {
+        let content = std::fs::read_to_string(&in_use[i]).unwrap_or_default();
+        for included in makefile_includes(&content, workspace_path) {
+            let shadowed = candidates.iter().find(|c| same(c, &included));
+            if let Some(shadowed) = shadowed {
+                if !in_use.iter().any(|u| same(u, shadowed)) {
+                    in_use.push(shadowed.clone());
+                }
+            }
+        }
+        i += 1;
+    }
+    in_use
+}
+
+/// The files named by `include`/`-include`/`sinclude` lines, with
+/// `$(WORKSPACE)` expanded. Relative paths are relative to the workspace,
+/// where the generated Makefile runs.
+fn makefile_includes(content: &str, workspace_path: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let ws = workspace_path.to_string_lossy();
+    let mut files = Vec::new();
+    for line in content.lines() {
+        let line = line.trim();
+        let rest = ["include ", "-include ", "sinclude "]
+            .iter()
+            .find_map(|kw| line.strip_prefix(kw));
+        let Some(rest) = rest else { continue };
+        for word in rest.split_whitespace() {
+            if word.starts_with('#') {
+                break;
+            }
+            let expanded = word
+                .replace("$(WORKSPACE)", &ws)
+                .replace("${WORKSPACE}", &ws);
+            let path = std::path::PathBuf::from(expanded);
+            files.push(if path.is_absolute() {
+                path
+            } else {
+                workspace_path.join(path)
+            });
+        }
+    }
+    files
 }
 
 /// Scan a makefile fragment for a specific target definition.
@@ -236,34 +319,33 @@ fn makefile_contains_target(content: &str, target_name: &str) -> bool {
 /// Discover per-repo phase targets inside overlay makefiles.
 ///
 /// For each git that has a `build/<name>.mk` (or equivalent) fragment,
-/// scan the file for targets named `<name>-<phase>` for every phase in
-/// the provided `phases` list.
+/// scan the fragment in use, and the shadowed ones it includes (see
+/// [`fragment_files_in_use`]), for targets named `<name>-<phase>` for every
+/// phase in the provided `phases` list.
 ///
 /// Returns a map from phase name to the list of discovered target names.
 fn discover_overlay_phase_targets(
     workspace_path: &std::path::Path,
     gits: &[config::GitConfig],
-    build_folder: Option<&str>,
+    folders: &[String],
     exclude: &[String],
     phases: &[String],
 ) -> std::collections::HashMap<String, Vec<String>> {
     let mut phase_deps: std::collections::HashMap<String, Vec<String>> =
         std::collections::HashMap::new();
-    let folder = build_folder.unwrap_or("build");
-    let dir_for_check = resolve_build_folder_for_check(workspace_path, folder);
 
     for git in gits
         .iter()
         .filter(|g| !exclude.iter().any(|n| n == &g.name))
     {
-        let mk_path = dir_for_check.join(format!("{}.mk", git.name));
-        if !mk_path.exists() {
+        let content: String = fragment_files_in_use(workspace_path, folders, &git.name)
+            .iter()
+            .filter_map(|path| std::fs::read_to_string(path).ok())
+            .collect::<Vec<_>>()
+            .join("\n");
+        if content.is_empty() {
             continue;
         }
-        let content = match std::fs::read_to_string(&mk_path) {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
 
         let repo_basename = git.name.rsplit('/').next().unwrap_or(&git.name);
         for phase in phases {
@@ -417,7 +499,7 @@ fn emit_makefile_includes<T: config::SdkConfigCore>(
         discover_git_mk_files(
             ws,
             sdk_config.gits(),
-            sdk_config.build_folder().as_deref(),
+            &config::fragment_folders(sdk_config.build_folder()),
             &exclude_names,
         )
     } else {
@@ -604,7 +686,7 @@ pub(crate) fn generate_makefile_content<T: config::SdkConfigCore>(
             discover_overlay_phase_targets(
                 ws,
                 sdk_config.gits(),
-                sdk_config.build_folder().as_deref(),
+                &config::fragment_folders(sdk_config.build_folder()),
                 &exclude_names,
                 &phases,
             )
@@ -1854,7 +1936,7 @@ mod tests {
             commit: "main".to_string(),
             ..Default::default()
         }];
-        let found = discover_git_mk_files(tmp.path(), &gits, None, &[]);
+        let found = discover_git_mk_files(tmp.path(), &gits, &config::build_folders(&None), &[]);
         assert!(
             found.is_empty(),
             "Expected no mk files when build/ dir is absent"
@@ -1883,7 +1965,7 @@ mod tests {
             },
         ];
 
-        let found = discover_git_mk_files(tmp.path(), &gits, None, &[]);
+        let found = discover_git_mk_files(tmp.path(), &gits, &config::build_folders(&None), &[]);
         assert_eq!(found, vec!["build/u-boot.mk".to_string()]);
     }
 
@@ -1916,7 +1998,7 @@ mod tests {
             },
         ];
 
-        let found = discover_git_mk_files(tmp.path(), &gits, None, &[]);
+        let found = discover_git_mk_files(tmp.path(), &gits, &config::build_folders(&None), &[]);
         assert_eq!(found.len(), 2);
         assert!(found.contains(&"build/u-boot.mk".to_string()));
         assert!(found.contains(&"build/linux.mk".to_string()));
@@ -2103,7 +2185,7 @@ mod tests {
                 commit: "main".to_string(),
                 ..Default::default()
             }],
-            build_folder: Some("mk-files".to_string()),
+            build_folder: Some(vec!["mk-files".to_string()]),
             ..Default::default()
         };
 
@@ -2138,7 +2220,7 @@ mod tests {
                 commit: "main".to_string(),
                 ..Default::default()
             }],
-            build_folder: Some("other-dir".to_string()),
+            build_folder: Some(vec!["other-dir".to_string()]),
             ..Default::default()
         };
 
@@ -2173,7 +2255,7 @@ mod tests {
             },
         ];
 
-        let found = discover_git_mk_files(tmp.path(), &gits, Some("fragments"), &[]);
+        let found = discover_git_mk_files(tmp.path(), &gits, &["fragments".to_string()], &[]);
         assert_eq!(found, vec!["fragments/linux.mk".to_string()]);
     }
 
@@ -2195,7 +2277,7 @@ mod tests {
                 commit: "main".to_string(),
                 ..Default::default()
             }],
-            build_folder: Some(abs_path.clone()),
+            build_folder: Some(vec![abs_path.clone()]),
             ..Default::default()
         };
 
@@ -2229,7 +2311,7 @@ mod tests {
                 commit: "main".to_string(),
                 ..Default::default()
             }],
-            build_folder: Some("${{ WORKSPACE }}/fragments".to_string()),
+            build_folder: Some(vec!["${{ WORKSPACE }}/fragments".to_string()]),
             ..Default::default()
         };
 
@@ -2674,7 +2756,13 @@ mod tests {
         }];
 
         let phases = config::default_phases();
-        let phase_deps = discover_overlay_phase_targets(tmp.path(), &gits, None, &[], &phases);
+        let phase_deps = discover_overlay_phase_targets(
+            tmp.path(),
+            &gits,
+            &config::build_folders(&None),
+            &[],
+            &phases,
+        );
         assert_eq!(
             phase_deps.get("build"),
             Some(&vec!["u-boot-build".to_string()])
@@ -2704,7 +2792,13 @@ mod tests {
         }];
 
         let phases = config::default_phases();
-        let phase_deps = discover_overlay_phase_targets(tmp.path(), &gits, None, &[], &phases);
+        let phase_deps = discover_overlay_phase_targets(
+            tmp.path(),
+            &gits,
+            &config::build_folders(&None),
+            &[],
+            &phases,
+        );
         assert!(
             phase_deps.is_empty(),
             "Expected no phase deps when overlay lacks <repo>-<phase> targets"
@@ -2737,7 +2831,13 @@ mod tests {
         }];
 
         let phases = config::default_phases();
-        let phase_deps = discover_overlay_phase_targets(tmp.path(), &gits, None, &[], &phases);
+        let phase_deps = discover_overlay_phase_targets(
+            tmp.path(),
+            &gits,
+            &config::build_folders(&None),
+            &[],
+            &phases,
+        );
         assert_eq!(
             phase_deps.get("build"),
             Some(&vec!["zephyr-build".to_string()])
@@ -3104,6 +3204,97 @@ mod tests {
             makefile.contains("sdk-help: u-boot-help"),
             "Expected sdk-help to depend on the discovered u-boot-help fragment, got:\n{}",
             makefile
+        );
+    }
+
+    // Layered build folders: the last-listed folder with <git>.mk wins
+
+    fn layered_git(name: &str) -> config::GitConfig {
+        config::GitConfig {
+            name: name.to_string(),
+            url: format!("https://example.com/{}.git", name),
+            commit: "main".to_string(),
+            ..Default::default()
+        }
+    }
+
+    /// The search order of `build_folder: [build, build-own]`: the later
+    /// folder, `build-own`, wins.
+    fn layered_folders() -> Vec<String> {
+        let folders =
+            config::fragment_folders(&Some(vec!["build".to_string(), "build-own".to_string()]));
+        assert_eq!(folders, vec!["build-own", "build"]);
+        folders
+    }
+
+    fn write_fragment(root: &std::path::Path, folder: &str, git: &str, content: &str) {
+        let dir = root.join(folder);
+        std::fs::create_dir_all(&dir).expect("create fragment dir");
+        std::fs::write(dir.join(format!("{}.mk", git)), content).expect("write fragment");
+    }
+
+    #[test]
+    fn test_layered_build_folders_later_fragment_wins() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        write_fragment(tmp.path(), "build", "app", "app-build:\n");
+        write_fragment(tmp.path(), "build", "lib", "lib-build:\n");
+        write_fragment(tmp.path(), "build-own", "app", "app-build:\n");
+        let gits = vec![layered_git("app"), layered_git("lib")];
+        let folders = layered_folders();
+
+        let found = discover_git_mk_files(tmp.path(), &gits, &folders, &[]);
+        assert_eq!(found, vec!["build-own/app.mk", "build/lib.mk"]);
+    }
+
+    #[test]
+    fn test_layered_fragment_that_includes_the_base_keeps_its_targets() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        write_fragment(tmp.path(), "build", "app", "app-build:\n\t@echo base\n");
+        write_fragment(
+            tmp.path(),
+            "build-own",
+            "app",
+            "include $(WORKSPACE)/build/app.mk\napp-test:\n\t@echo own\n",
+        );
+        let gits = vec![layered_git("app")];
+        let folders = layered_folders();
+        let phases = config::default_phases();
+
+        let phase_deps = discover_overlay_phase_targets(tmp.path(), &gits, &folders, &[], &phases);
+        assert_eq!(
+            phase_deps.get("build"),
+            Some(&vec!["app-build".to_string()])
+        );
+        assert_eq!(phase_deps.get("test"), Some(&vec!["app-test".to_string()]));
+    }
+
+    #[test]
+    fn test_layered_fragment_that_replaces_the_base_hides_its_targets() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        write_fragment(tmp.path(), "build", "app", "app-build:\n\t@echo base\n");
+        write_fragment(tmp.path(), "build-own", "app", "app-test:\n\t@echo own\n");
+        let gits = vec![layered_git("app")];
+        let folders = layered_folders();
+        let phases = config::default_phases();
+
+        let phase_deps = discover_overlay_phase_targets(tmp.path(), &gits, &folders, &[], &phases);
+        assert!(!phase_deps.contains_key("build"));
+        assert_eq!(phase_deps.get("test"), Some(&vec!["app-test".to_string()]));
+    }
+
+    #[test]
+    fn test_layered_fragment_relative_include_is_relative_to_the_workspace() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        write_fragment(tmp.path(), "build", "app", "app-build:\n");
+        write_fragment(tmp.path(), "build-own", "app", "-include build/app.mk\n");
+        let gits = vec![layered_git("app")];
+        let folders = layered_folders();
+        let phases = config::default_phases();
+
+        let phase_deps = discover_overlay_phase_targets(tmp.path(), &gits, &folders, &[], &phases);
+        assert_eq!(
+            phase_deps.get("build"),
+            Some(&vec!["app-build".to_string()])
         );
     }
 }

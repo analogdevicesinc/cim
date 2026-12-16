@@ -391,13 +391,64 @@ pub fn default_bootstrap_jobs() -> usize {
         .unwrap_or(1)
 }
 
+/// The default folder for per-git `<name>.mk` fragments.
+pub const DEFAULT_BUILD_FOLDER: &str = "build";
+
+/// The fragment folders of a `build_folder:` value, as written in the
+/// manifest: the configured ones, or the default `build`. The order is
+/// lowest priority first, so a later folder's `<name>.mk` wins over an
+/// earlier one's (see [`fragment_folders`] for the search order).
+pub fn build_folders(build_folder: &Option<Vec<String>>) -> Vec<String> {
+    match build_folder {
+        Some(folders) if !folders.is_empty() => folders.clone(),
+        _ => vec![DEFAULT_BUILD_FOLDER.to_string()],
+    }
+}
+
+/// The folders to search for per-git `<name>.mk` fragments, in search order:
+/// the one that wins first. That is the `build_folder:` list reversed, the
+/// last-listed folder first (see [`build_folders`]).
+pub fn fragment_folders(build_folder: &Option<Vec<String>>) -> Vec<String> {
+    let mut folders = build_folders(build_folder);
+    folders.reverse();
+    folders
+}
+
+/// Names of the gits whose checkouts hold the per-git `<name>.mk`
+/// fragments: the first workspace-relative component of each
+/// `build_folder` entry (default `build`). Folders outside the workspace
+/// have none. In search order (see [`fragment_folders`]).
+pub fn build_fragment_gits(build_folder: &Option<Vec<String>>) -> Vec<String> {
+    let mut vars = std::collections::HashMap::new();
+    vars.insert("WORKSPACE".to_string(), ".".to_string());
+    let mut names: Vec<String> = Vec::new();
+    for folder in build_folders(build_folder).into_iter().rev() {
+        let expanded = crate::workspace::expand_manifest_vars(&folder, &vars);
+        let path = std::path::Path::new(&expanded);
+        if path.is_absolute() {
+            continue;
+        }
+        let first = path.components().find_map(|c| match c {
+            std::path::Component::Normal(n) => n.to_str().map(String::from),
+            _ => None,
+        });
+        if let Some(name) = first {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
 pub trait SdkConfigCore {
     fn gits(&self) -> &Vec<GitConfig>;
     fn install(&self) -> &Option<Vec<InstallConfig>>;
     fn makefile_include(&self) -> Option<&MakefileInclude>;
-    /// Workspace-relative directory in which per-git `<name>.mk` fragments are
-    /// auto-discovered.  When `None` the default location `build/` is used.
-    fn build_folder(&self) -> &Option<String>;
+    /// Workspace-relative directories in which per-git `<name>.mk` fragments
+    /// are auto-discovered, in search order.  When `None` the default
+    /// location `build/` is used (see [`build_folders`]).
+    fn build_folder(&self) -> &Option<Vec<String>>;
     /// Ordered list of phase names.  Controls which `sdk-<phase>` targets are
     /// generated and which `<repo>-<phase>` overlay targets are discovered.
     ///
@@ -1040,12 +1091,15 @@ pub struct SdkConfig {
     /// they go directly in this sdk.yml's own `gits:`/`toolchains:`/etc.
     #[serde(default)]
     pub overlay: Option<OverlayConfig>,
-    /// Workspace-relative directory in which per-git `<name>.mk` fragments are
-    /// auto-discovered by `cim makefile`.  When absent the default location
-    /// `build/` is used.  This is an optional convenience key; omitting it
-    /// preserves the existing behaviour.
-    #[serde(default)]
-    pub build_folder: Option<String>,
+    /// Workspace-relative directories in which per-git `<name>.mk` fragments
+    /// are auto-discovered by `cim makefile`, as a single path or a list.
+    /// With a list, the last directory that has `<name>.mk` provides it (the
+    /// later entry wins), so a derived target can list its own fragment
+    /// folder after the base's to override them.
+    /// When absent the default location `build/` is used (see
+    /// [`build_folders`]).
+    #[serde(default, deserialize_with = "deserialize_string_or_vec")]
+    pub build_folder: Option<Vec<String>>,
     #[serde(default, deserialize_with = "deserialize_sdk_target")]
     pub envsetup: Option<SdkTarget>,
     #[serde(default, deserialize_with = "deserialize_sdk_target")]
@@ -1116,7 +1170,7 @@ impl SdkConfigCore for SdkConfig {
         self.makefile_include.as_ref()
     }
 
-    fn build_folder(&self) -> &Option<String> {
+    fn build_folder(&self) -> &Option<Vec<String>> {
         &self.build_folder
     }
 
@@ -2184,6 +2238,18 @@ mod tests {
     use std::fs::File;
     use std::io::Write;
     use tempfile::tempdir;
+
+    #[test]
+    fn test_build_fragment_gits() {
+        let folders = |v: &[&str]| Some(v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(build_fragment_gits(&None), vec!["build"]);
+        assert_eq!(build_fragment_gits(&folders(&["./fw/mk"])), vec!["fw"]);
+        assert!(build_fragment_gits(&folders(&["/opt/mk"])).is_empty());
+        assert_eq!(
+            build_fragment_gits(&folders(&["build", "own", "/opt/mk", "own/mk"])),
+            vec!["own", "build"]
+        );
+    }
 
     const YAML: &str = r#"
 mirror: /tmp/mirror

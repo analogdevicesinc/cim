@@ -464,7 +464,7 @@ fn test_merge_variables_remove_missing_errors() {
 fn test_apply_overlay_merges_own_entries_and_overrides_scalars() {
     let base = create_complex_sdk_config();
     let mut derived = create_minimal_sdk_config();
-    derived.build_folder = Some("custom-build".to_string());
+    derived.build_folder = Some(vec!["custom-build".to_string()]);
     derived.gits = vec![new_git(
         "drone-camera",
         "https://example.com/camera.git",
@@ -488,7 +488,7 @@ fn test_apply_overlay_merges_own_entries_and_overrides_scalars() {
     assert_eq!(merged.gits.len(), 3);
     assert!(merged.gits.iter().any(|g| g.name == "drone-camera"));
     assert!(!merged.gits.iter().any(|g| g.name == "application"));
-    assert_eq!(merged.build_folder.as_deref(), Some("custom-build"));
+    assert_eq!(merged.build_folder, Some(vec!["custom-build".to_string()]));
     assert!(merged.extends.is_none());
 }
 
@@ -1147,6 +1147,73 @@ fn test_inherit_in_install_commands_is_rejected() {
     config.install = Some(vec![step]);
     let err = validate_inherit_usage(&config).expect_err("marker in install");
     assert!(err.starts_with("install[step]"), "{}", err);
+}
+
+#[test]
+fn test_build_folder_of_a_derived_target_replaces_the_base() {
+    let mut base = create_minimal_sdk_config();
+    base.build_folder = Some(vec!["fragments".to_string()]);
+    let mut derived = create_minimal_sdk_config();
+    derived.build_folder = Some(vec!["build-own".to_string()]);
+    let merged = apply_overlay(base, derived, &OverlayConfig::default()).expect("merge");
+    assert_eq!(merged.build_folder, Some(vec!["build-own".to_string()]));
+}
+
+#[test]
+fn test_build_folder_of_the_base_is_kept_when_the_derived_sets_none() {
+    let mut base = create_minimal_sdk_config();
+    base.build_folder = Some(vec!["build".to_string(), "build-own".to_string()]);
+    let derived = create_minimal_sdk_config();
+    let merged = apply_overlay(base, derived, &OverlayConfig::default()).expect("merge");
+    assert_eq!(
+        merged.build_folder,
+        Some(vec!["build".to_string(), "build-own".to_string()])
+    );
+}
+
+#[test]
+fn test_build_folder_inherit_is_rejected_even_with_extends() {
+    let mut config = create_minimal_sdk_config();
+    config.extends = Some(ExtendsConfig {
+        target: "base".to_string(),
+        version: None,
+        source: None,
+    });
+    config.build_folder = Some(vec!["${{ INHERIT }}".to_string(), "own".to_string()]);
+    let err = validate_inherit_usage(&config).expect_err("no INHERIT in build_folder");
+    assert!(err.starts_with("build_folder"), "{}", err);
+}
+
+#[test]
+fn test_build_folder_inherit_without_extends_is_rejected() {
+    let mut config = create_minimal_sdk_config();
+    config.build_folder = Some(vec!["${{ INHERIT }}".to_string()]);
+    let err = validate_inherit_usage(&config).expect_err("no base to inherit from");
+    assert!(err.starts_with("build_folder"), "{}", err);
+}
+
+#[test]
+fn test_load_config_accepts_build_folder_as_string_or_list() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("sdk.yml");
+    std::fs::write(&path, "gits: []\nbuild_folder: mk\n").expect("write");
+    let config = dsdk_cli::config::load_config(&path).expect("string form");
+    assert_eq!(config.build_folder, Some(vec!["mk".to_string()]));
+    assert_eq!(
+        dsdk_cli::config::fragment_folders(&config.build_folder),
+        vec!["mk"]
+    );
+    std::fs::write(&path, "gits: []\nbuild_folder: [mk, own]\n").expect("write");
+    let config = dsdk_cli::config::load_config(&path).expect("list form");
+    assert_eq!(
+        config.build_folder,
+        Some(vec!["mk".to_string(), "own".to_string()])
+    );
+    // The later entry wins, so 'own' is searched first.
+    assert_eq!(
+        dsdk_cli::config::fragment_folders(&config.build_folder),
+        vec!["own", "mk"]
+    );
 }
 
 #[test]
