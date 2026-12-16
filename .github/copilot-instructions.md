@@ -166,13 +166,23 @@ always write the computed hash back into sdk.yml, since `overlay:` now
 lives inside it -- see `load_extends_owned_entries()` in
 `release_cmd.rs`).
 
+`cim release --flatten <dir>` (`write_flattened_release()` in
+`release_cmd.rs`; chain resolution and output in `flatten_export.rs`,
+serialization and dependency-file merging in `flatten.rs`) resolves a
+target's chain from the source in the workspace marker like `cim init`
+does, and writes the merged result as a standalone target directory:
+`sdk.yml` without `extends:`/`overlay:`, the per-level dependency files
+combined base first, and the local `copy_files` sources of every level
+copied in. It freezes every merged git (not only the owned ones) and
+rejects output matched by `--deny` patterns.
+
 `os-dependencies.yml`/`python-dependencies.yml` are per-level too, but
 simpler: never merged, just copied and processed independently at
 every level in the chain. The only change to them is the `overlay:` keys
 `os_dependencies:`/`python_dependencies:` (`remove:`/`keep:` of package
 names, `dependency_overlay.rs`), which take packages out of the files of
 the levels below: `workspace::load_dependency_files()` does it for
-`cim install`.
+`cim install`, `ResolvedChain::dependency_files()` for flatten.
 
 See `targets/overlay-example` (extends `targets/example`) in
 cim-manifests for a full worked example.

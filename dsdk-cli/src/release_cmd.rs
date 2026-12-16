@@ -14,11 +14,13 @@ use dsdk_cli::download::{
     generate_cache_path, has_wildcards, DownloadConfig,
 };
 use dsdk_cli::workspace::{
-    copy_dir_recursive, expand_env_vars, expand_manifest_vars_in_config, is_url,
+    copy_dir_recursive, expand_env_vars, expand_manifest_vars_in_config, is_git_source, is_url,
     load_config_with_user_overrides, require_workspace_config,
-    resolve_config_source_dir_from_marker, resolve_mirror, SDK_CONFIG_FILE,
+    resolve_config_source_dir_from_marker, resolve_mirror, WorkspaceMarker, SDK_CONFIG_FILE,
+    WORKSPACE_MARKER_FILE,
 };
 
+use dsdk_cli::manifest_index::discover_targets;
 use dsdk_cli::{config, git_operations, messages};
 use regex::Regex;
 use std::collections::HashSet;
@@ -26,10 +28,29 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Bail out unless exactly one of `--tag`/`--genconfig` (or both) was given.
-fn validate_release_args(tag: Option<&str>, genconfig: bool) -> Result<(), ()> {
-    if tag.is_none() && !genconfig {
-        messages::error("Must specify either --tag or --genconfig (or both)");
+fn validate_release_args(tag: Option<&str>, genconfig: bool, flatten: bool) -> Result<(), ()> {
+    if tag.is_none() && !genconfig && !flatten {
+        messages::error("Must specify at least one of --tag, --genconfig and --flatten");
         return Err(());
+    }
+    Ok(())
+}
+
+/// A flattened release goes into a new or empty directory. Checked before
+/// anything is printed or tagged, so a bad path costs nothing.
+fn check_flatten_output(output: &Path) -> Result<(), String> {
+    if !output.exists() {
+        return Ok(());
+    }
+    let non_empty = fs::read_dir(output)
+        .map_err(|e| format!("Cannot read {}: {}", output.display(), e))?
+        .next()
+        .is_some();
+    if non_empty {
+        return Err(format!(
+            "Output directory is not empty: {}\n  Remove it or choose another with --flatten.",
+            output.display()
+        ));
     }
     Ok(())
 }
@@ -65,10 +86,7 @@ fn resolve_release_owned_gits(config_path: &Path) -> Result<Option<HashSet<Strin
     let extends_scope = load_extends_owned_entries(config_path).map_err(|e| messages::error(&e))?;
     Ok(extends_scope.map(|(base_target, _raw_primary, owned)| {
         messages::status(&format!(
-            "This target extends '{}': release only affects the {} git(s) \
-             owned by this target (added directly in its own sdk.yml, or \
-             modified via its own overlay: key); inherited gits are released \
-             independently by the base target.",
+            "Extends '{}': releasing only the {} git(s) it owns",
             base_target,
             owned.gits.len()
         ));
@@ -297,7 +315,20 @@ fn maybe_generate_release_config(
     .map_err(|e| messages::error(&format!("Error generating release config: {}", e)))
 }
 
-fn print_release_summary(tag: Option<&str>, dry_run: bool, results: &TagResults) {
+/// What a flattened release did (or would do, in a dry run), for the
+/// release summary.
+struct FlattenOutcome {
+    target: String,
+    output: PathBuf,
+    written: bool,
+}
+
+fn print_release_summary(
+    tag: Option<&str>,
+    dry_run: bool,
+    results: &TagResults,
+    flattened: Option<&FlattenOutcome>,
+) {
     messages::status("\nRelease summary:");
     if let Some(tag_str) = tag {
         messages::status(&format!(
@@ -331,6 +362,23 @@ fn print_release_summary(tag: Option<&str>, dry_run: bool, results: &TagResults)
         }
     }
 
+    if let Some(outcome) = flattened {
+        if outcome.written {
+            messages::success(&format!(
+                "Flattened release of '{}' written to {}",
+                outcome.target,
+                outcome.output.display()
+            ));
+        } else {
+            messages::status(&format!(
+                "  Would write a flattened release of '{}' to {}",
+                outcome.target,
+                outcome.output.display()
+            ));
+        }
+    }
+
+    messages::status("");
     if results.failed.is_empty() {
         if let Some(tag_str) = tag {
             messages::success(&format!("Release {} completed successfully!", tag_str));
@@ -345,12 +393,24 @@ fn print_release_summary(tag: Option<&str>, dry_run: bool, results: &TagResults)
 }
 
 /// Handle the release command
+/// Options for writing a release as a flattened, standalone target.
+pub(crate) struct FlattenRelease<'a> {
+    /// Directory to write the target to; must be new or empty.
+    pub(crate) output: &'a Path,
+    /// Manifest source to read the chain from, instead of the one recorded
+    /// in the workspace marker.
+    pub(crate) source: Option<&'a str>,
+    /// File of regexes, one per line, that must not match the output.
+    pub(crate) deny_file: Option<&'a Path>,
+}
+
 pub(crate) fn handle_release_command(
     tag: Option<&str>,
     genconfig: bool,
     include_patterns: &[String],
     exclude_patterns: &[String],
     dry_run: bool,
+    flatten: Option<&FlattenRelease<'_>>,
 ) {
     // Must be run from within a workspace
     let (workspace_path, config_path) = match require_workspace_config() {
@@ -361,8 +421,15 @@ pub(crate) fn handle_release_command(
         }
     };
 
-    if validate_release_args(tag, genconfig).is_err() {
+    if validate_release_args(tag, genconfig, flatten.is_some()).is_err() {
         return;
+    }
+
+    if let Some(flatten) = flatten {
+        if let Err(e) = check_flatten_output(flatten.output) {
+            messages::error(&e);
+            return;
+        }
     }
 
     print_release_start_status(tag, &workspace_path, dry_run);
@@ -410,7 +477,190 @@ pub(crate) fn handle_release_command(
         return;
     }
 
-    print_release_summary(tag, dry_run, &results);
+    let mut flattened = None;
+    if let Some(flatten) = flatten {
+        let ctx = FreezeContext {
+            workspace_path: &workspace_path,
+            tag,
+            skipped_repos: &results.skipped,
+            tagged_repos: &results.tagged,
+        };
+        match write_flattened_release(&workspace_path, &config_path, flatten, &ctx, dry_run) {
+            Ok(outcome) => flattened = Some(outcome),
+            Err(e) => {
+                messages::error(&e);
+                std::process::exit(1);
+            }
+        }
+    }
+
+    print_release_summary(tag, dry_run, &results, flattened.as_ref());
+}
+
+/// Write the workspace's target, with its whole `extends:` chain merged in
+/// and every repository frozen, as a standalone target in
+/// `flatten.output`.
+///
+/// The chain is read from the manifest source, which also has the local
+/// files of `copy_files`. Repositories are frozen like `--genconfig` does,
+/// but for every repository of the merged target, not only those named in
+/// the target's own `sdk.yml`. The output is first written next to its
+/// final place, and only moved there when no deny pattern matches it.
+/// A dry run does all of that in a temporary directory and writes nothing.
+fn write_flattened_release(
+    workspace_path: &Path,
+    config_path: &Path,
+    flatten: &FlattenRelease<'_>,
+    ctx: &FreezeContext<'_>,
+    dry_run: bool,
+) -> Result<FlattenOutcome, String> {
+    let output = flatten.output;
+    let deny = load_deny_patterns(flatten.deny_file)?;
+
+    let marker_path = workspace_path.join(WORKSPACE_MARKER_FILE);
+    let marker: WorkspaceMarker = fs::read_to_string(&marker_path)
+        .ok()
+        .and_then(|c| noyalib::from_str(&c).ok())
+        .ok_or_else(|| format!("Cannot read {}", marker_path.display()))?;
+    let sources = match (flatten.source, marker.config_source_dir.as_deref()) {
+        (Some(src), _) => vec![src.to_string()],
+        (None, Some(src)) => vec![flatten_source_root(src, &marker.target)],
+        (None, None) => crate::flatten_export::manifest_sources(None),
+    };
+    let version = (marker.target_version != "latest").then_some(marker.target_version.as_str());
+    let manifest_path = marker.manifest_path.as_deref().map(Path::new);
+
+    messages::status(&format!(
+        "\nResolving '{}' for a flattened release from:\n  {}",
+        marker.target,
+        sources.join("\n  ")
+    ));
+    let chain = crate::flatten_export::resolve_chain(&crate::flatten_export::ChainSource {
+        target: &marker.target,
+        sources,
+        manifest_path,
+        version,
+    })?;
+    if let Some(source_sdk) = chain.primary_config_path() {
+        if fs::read(source_sdk).ok() != fs::read(config_path).ok() {
+            messages::info(&format!(
+                "Warning: workspace {} differs from the manifest source; \
+                 using the source",
+                SDK_CONFIG_FILE
+            ));
+        }
+    }
+
+    let mut merged = chain.merged.clone();
+    for git in &mut merged.gits {
+        if !workspace_path.join(&git.name).exists() {
+            messages::info(&format!(
+                "Warning: '{}' not in workspace; commit stays '{}'",
+                git.name, git.commit
+            ));
+        }
+        git.commit = frozen_commit_value(&git.name, &git.commit, ctx);
+    }
+
+    let staging = if dry_run {
+        tempfile::Builder::new()
+            .prefix(".cim-release-")
+            .tempdir()
+            .map_err(|e| format!("Cannot create a temporary directory: {}", e))?
+    } else {
+        let parent = output
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Cannot create {}: {}", parent.display(), e))?;
+        tempfile::Builder::new()
+            .prefix(".cim-release-")
+            .tempdir_in(parent)
+            .map_err(|e| format!("Cannot create a directory in {}: {}", parent.display(), e))?
+    };
+    crate::flatten_export::write_flattened(&chain, merged, &marker.target, staging.path())?;
+    crate::flatten_export::report_removed_names(staging.path(), &chain.removed_names()?);
+
+    let denied = crate::flatten_export::find_matches(staging.path(), &deny);
+    if !denied.is_empty() {
+        messages::error(&format!(
+            "{} place(s) in the release match a deny pattern; nothing was written:",
+            denied.len()
+        ));
+        for hit in &denied {
+            messages::status(&format!("  {}", hit));
+        }
+        return Err("Flattened release rejected".to_string());
+    }
+
+    let outcome = FlattenOutcome {
+        target: marker.target.clone(),
+        output: output.to_path_buf(),
+        written: !dry_run,
+    };
+    if dry_run {
+        return Ok(outcome);
+    }
+
+    if output.exists() {
+        fs::remove_dir(output)
+            .map_err(|e| format!("Cannot replace {}: {}", output.display(), e))?;
+    }
+    fs::rename(staging.keep(), output)
+        .map_err(|e| format!("Cannot move the release to {}: {}", output.display(), e))?;
+    Ok(outcome)
+}
+
+/// The manifest source root to resolve a flattened release's chain from.
+///
+/// The workspace marker records a git source or `--source` as the
+/// repository root, but a target found in a local default source as the
+/// target's own directory. For the latter, walk up to the directory that
+/// lists `target` at that place.
+fn flatten_source_root(recorded: &str, target: &str) -> String {
+    if is_git_source(recorded) {
+        return recorded.to_string();
+    }
+    let dir = Path::new(recorded);
+    let target_dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    for candidate in target_dir.ancestors() {
+        let Ok(found) = discover_targets(candidate) else {
+            continue;
+        };
+        let lists_target = found.iter().any(|t| {
+            t.name == target
+                && (candidate == target_dir
+                    || candidate
+                        .join(&t.manifest_path)
+                        .parent()
+                        .and_then(|p| p.canonicalize().ok())
+                        .as_deref()
+                        == Some(target_dir.as_path()))
+        });
+        if lists_target {
+            return candidate.to_string_lossy().to_string();
+        }
+    }
+    recorded.to_string()
+}
+
+/// Read a deny file: one regex per line; blank lines and lines starting
+/// with `#` are skipped.
+fn load_deny_patterns(path: Option<&Path>) -> Result<Vec<Regex>, String> {
+    let Some(path) = path else {
+        return Ok(Vec::new());
+    };
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("Cannot read {}: {}", path.display(), e))?;
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| {
+            Regex::new(line)
+                .map_err(|e| format!("{}: invalid pattern '{}': {}", path.display(), line, e))
+        })
+        .collect()
 }
 
 /// Get the current commit hash from a repository

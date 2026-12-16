@@ -62,7 +62,7 @@ impl ProjectConfig {
 }
 
 /// Target names end up in version refs (`<name>-*`) and workspace paths.
-fn validate_target_name(name: &str) -> Result<(), anyhow::Error> {
+pub fn validate_target_name(name: &str) -> Result<(), anyhow::Error> {
     if name.is_empty() || name.contains(['/', '\\']) {
         return Err(anyhow::anyhow!("Invalid target name '{}'", name));
     }
