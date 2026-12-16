@@ -115,6 +115,13 @@ venvs) under its `<target>-` prefixed name (see `TargetFilePair`/
   *inherited* from the base -- there is no `add:`. `config::SdkConfig`'s
   `overlay: Option<overlay::OverlayConfig>` field names this key.
 
+Each list section of `overlay:` also takes `keep:` instead of `remove:`
+(`names_to_remove()`): it is turned into the equivalent removal of every
+base entry not listed, so the rest of the merge is unchanged; a kept name
+missing from the base is an error, and a bare `keep:` (YAML null, which
+would silently keep everything) is an error too: `keep: []` keeps nothing
+(`deserialize_keep()`).
+
 `overlay::apply_overlay()` merges a base `SdkConfig` with a derived
 `SdkConfig` and its `OverlayConfig` per list section in a fixed order:
 **remove** (against base only) → **combine** (base-after-removal plus

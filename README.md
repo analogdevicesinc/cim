@@ -1451,7 +1451,7 @@ A derived target's `sdk.yml` carries two distinct kinds of content:
   `phases`) are plain whole-value overrides of the base's value; the phase
   targets can opt in to including the base's value with `${{ INHERIT }}`
   (see below). `makefile_include:` follows the same rule.
-- **`overlay:`** (a key on the same `sdk.yml`): `remove:`/`modify:`
+- **`overlay:`** (a key on the same `sdk.yml`): `remove:`/`keep:`/`modify:`
   operations against content *inherited* from the base. There is no
   `add:` here — anything new goes directly in the sections above instead.
 
@@ -1499,6 +1499,60 @@ base only) → **combine** (base-after-removal plus this target's own new
 **modify** (against the combined result). `remove:`/`modify:` entries
 that don't exist, and `sdk.yml` entries that collide with an inherited
 name, are hard errors rather than silent no-ops.
+
+#### Inheriting only part of a base: `keep:`
+
+By default a derived target inherits everything from its base, including
+whatever the base adds later: a new repository in the base shows up in
+every target that extends it, and the derived target has to remove it if
+it doesn't want it. A target that uses a small part of a large base can
+list what it keeps instead. Each section (`gits`, `toolchains`, `install`,
+`copy_files` by dest, `variables`) takes `keep:` as an alternative to
+`remove:`:
+
+```yaml
+extends: base-sdk
+overlay:
+  gits:
+    keep:                  # only these of the base's repositories
+      - build
+      - zephyr
+  toolchains:
+    keep: []               # none of the base's toolchains
+```
+
+Every base entry that is not listed is dropped, so entries the base adds
+later are not inherited. The target's own entries are not affected.
+`keep:` happens in the remove step: `modify:` still works on kept
+entries, and references to install steps that `keep:` drops are removed
+as for `remove:`. A kept name the base doesn't have (any more) is an
+error, and `keep:` and `remove:` can't both be used in one section. A
+section without `keep:` inherits everything, as before. A `keep:` with
+nothing after it is an error too, as it would look like "keep nothing"
+but inherit the whole base: write `keep: []` to keep nothing.
+
+An entry that is left out of `keep:` is gone before the target's own
+entries are added, so the target can define an entry with the same name
+(or `dest:`) itself to replace it. There is no `remove:` to see in the
+file; the entry is missing from `keep:`.
+
+#### Following base changes on purpose: pinning the base
+
+`extends: base-sdk` follows the base target's default version, so
+every change to the base reaches the derived target at once. To take
+base changes only when you choose to, pin the base to a tag and bump it
+deliberately:
+
+```yaml
+extends: base-sdk@v2026.10   # or the structured form's version:
+```
+
+Before bumping, look for a new base entry with the same name (a repository,
+toolchain or install step) or `dest` (a `copy_files:` entry) as one the
+derived target defines itself. `cim init` and `cim update` stop with an
+error on that until the target renames its own entry, or drops it and
+changes the base's with `overlay: modify:`. A variable is the exception:
+the derived target's own value wins.
 
 `makefile_include:` follows the same rule as the phase targets: a derived
 `makefile_include:` replaces the base's, and `${{ INHERIT }}` as an item
