@@ -149,6 +149,11 @@ pub struct CopyFilePatch {
 /// New gits go directly in the derived target's own `gits:` list instead.
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
 pub struct GitsOverlay {
+    /// Keep only these entries of the base, by the same identity as
+    /// `remove:`. Every other base entry is removed, so entries the base
+    /// adds later are not inherited. Can't be combined with `remove:`.
+    #[serde(default, deserialize_with = "deserialize_keep")]
+    pub keep: Option<Vec<String>>,
     #[serde(default)]
     pub remove: Vec<String>,
     #[serde(default)]
@@ -159,6 +164,11 @@ pub struct GitsOverlay {
 /// key. New toolchains go directly in the derived target's own sdk.yml instead.
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
 pub struct ToolchainsOverlay {
+    /// Keep only these entries of the base, by the same identity as
+    /// `remove:`. Every other base entry is removed, so entries the base
+    /// adds later are not inherited. Can't be combined with `remove:`.
+    #[serde(default, deserialize_with = "deserialize_keep")]
+    pub keep: Option<Vec<String>>,
     #[serde(default)]
     pub remove: Vec<String>,
     #[serde(default)]
@@ -170,6 +180,11 @@ pub struct ToolchainsOverlay {
 /// instead.
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
 pub struct InstallOverlay {
+    /// Keep only these entries of the base, by the same identity as
+    /// `remove:`. Every other base entry is removed, so entries the base
+    /// adds later are not inherited. Can't be combined with `remove:`.
+    #[serde(default, deserialize_with = "deserialize_keep")]
+    pub keep: Option<Vec<String>>,
     #[serde(default)]
     pub remove: Vec<String>,
     #[serde(default)]
@@ -180,6 +195,11 @@ pub struct InstallOverlay {
 /// key. New entries go directly in the derived target's own sdk.yml instead.
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
 pub struct CopyFilesOverlay {
+    /// Keep only these entries of the base, by the same identity as
+    /// `remove:`. Every other base entry is removed, so entries the base
+    /// adds later are not inherited. Can't be combined with `remove:`.
+    #[serde(default, deserialize_with = "deserialize_keep")]
+    pub keep: Option<Vec<String>>,
     #[serde(default)]
     pub remove: Vec<String>,
     #[serde(default)]
@@ -194,6 +214,11 @@ pub struct CopyFilesOverlay {
 pub struct VariablesOverlay {
     #[serde(default)]
     pub set: HashMap<String, String>,
+    /// Keep only these entries of the base, by the same identity as
+    /// `remove:`. Every other base entry is removed, so entries the base
+    /// adds later are not inherited. Can't be combined with `remove:`.
+    #[serde(default, deserialize_with = "deserialize_keep")]
+    pub keep: Option<Vec<String>>,
     #[serde(default)]
     pub remove: Vec<String>,
 }
@@ -213,6 +238,56 @@ pub struct OverlayConfig {
     pub copy_files: Option<CopyFilesOverlay>,
     #[serde(default)]
     pub variables: Option<VariablesOverlay>,
+}
+
+/// Reads a `keep:` list. A `keep:` with nothing after it is YAML's null,
+/// which would otherwise count as no `keep:` at all and silently keep the
+/// whole base, so it is an error. An empty list, `keep: []`, keeps nothing.
+pub(crate) fn deserialize_keep<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match Option::<Vec<String>>::deserialize(deserializer)? {
+        Some(names) => Ok(Some(names)),
+        None => Err(serde::de::Error::custom(
+            "keep: needs a list of names; write 'keep: []' to keep nothing",
+        )),
+    }
+}
+
+/// The base entries a section's overlay removes: its `remove:` list, or
+/// with `keep:`, every base entry that is not kept. A kept name the base
+/// doesn't have is an error, so a `keep:` list can't silently go stale.
+fn names_to_remove(
+    kind: &str,
+    base_names: &[String],
+    keep: &Option<Vec<String>>,
+    remove: &[String],
+) -> Result<Vec<String>, String> {
+    let Some(keep) = keep else {
+        return Ok(remove.to_vec());
+    };
+    if !remove.is_empty() {
+        return Err(format!(
+            "overlay: {}: use either keep: or remove:, not both",
+            kind
+        ));
+    }
+    if let Some(missing) = keep.iter().find(|k| !base_names.contains(k)) {
+        return Err(format!(
+            "overlay: cannot keep {} '{}': not found in base",
+            kind, missing
+        ));
+    }
+    Ok(base_names
+        .iter()
+        .filter(|name| !keep.contains(name))
+        .cloned()
+        .collect())
+}
+
+fn install_names(install: &[InstallConfig]) -> Vec<String> {
+    install.iter().map(|i| i.name.clone()).collect()
 }
 
 /// Find the index of the item whose `key_of` value matches `key`.
@@ -364,7 +439,9 @@ pub fn merge_gits(
 ) -> Result<Vec<GitConfig>, String> {
     let mut base = base;
     if let Some(overlay) = overlay {
-        for name in &overlay.remove {
+        let base_names: Vec<String> = base.iter().map(|g| g.name.clone()).collect();
+        let remove = names_to_remove("git", &base_names, &overlay.keep, &overlay.remove)?;
+        for name in &remove {
             match position_by(&base, name, |g| g.name.clone()) {
                 Some(idx) => {
                     base.remove(idx);
@@ -409,7 +486,9 @@ pub fn merge_toolchains(
 ) -> Result<Option<Vec<ToolchainConfig>>, String> {
     let mut base = base.unwrap_or_default();
     if let Some(overlay) = overlay {
-        for name in &overlay.remove {
+        let base_names: Vec<String> = base.iter().map(|t| t.get_name()).collect();
+        let remove = names_to_remove("toolchain", &base_names, &overlay.keep, &overlay.remove)?;
+        for name in &remove {
             match position_by(&base, name, |t| t.get_name()) {
                 Some(idx) => {
                     base.remove(idx);
@@ -458,7 +537,13 @@ pub fn merge_install(
 ) -> Result<Option<Vec<InstallConfig>>, String> {
     let mut base = base.unwrap_or_default();
     if let Some(overlay) = overlay {
-        for name in &overlay.remove {
+        let remove = names_to_remove(
+            "install target",
+            &install_names(&base),
+            &overlay.keep,
+            &overlay.remove,
+        )?;
+        for name in &remove {
             match position_by(&base, name, |i| i.name.clone()) {
                 Some(idx) => {
                     base.remove(idx);
@@ -511,7 +596,14 @@ pub fn merge_copy_files(
 ) -> Result<Option<Vec<CopyFileConfig>>, String> {
     let mut base = base.unwrap_or_default();
     if let Some(overlay) = overlay {
-        for dest in &overlay.remove {
+        let base_dests: Vec<String> = base.iter().map(|c| c.dest.clone()).collect();
+        let remove = names_to_remove(
+            "copy_files entry",
+            &base_dests,
+            &overlay.keep,
+            &overlay.remove,
+        )?;
+        for dest in &remove {
             match position_by(&base, dest, |c| c.dest.clone()) {
                 Some(idx) => {
                     base.remove(idx);
@@ -565,6 +657,18 @@ pub fn merge_variables(
     overlay: Option<&VariablesOverlay>,
 ) -> Result<Option<HashMap<String, String>>, String> {
     let mut result = base.unwrap_or_default();
+    // keep: applies to the base's variables only, before this target's own
+    // are added.
+    if let Some(overlay) = overlay {
+        if overlay.keep.is_some() {
+            let mut base_names: Vec<String> = result.keys().cloned().collect();
+            base_names.sort();
+            let remove = names_to_remove("variable", &base_names, &overlay.keep, &overlay.remove)?;
+            for key in &remove {
+                result.remove(key);
+            }
+        }
+    }
     for (k, v) in own.unwrap_or_default() {
         result.insert(k, v);
     }
@@ -955,8 +1059,16 @@ fn strip_removed_install_refs(base: &mut SdkConfig, derived: &SdkConfig, overlay
         .flatten()
         .map(|i| i.name.as_str())
         .collect();
-    let removed: HashSet<String> = install_overlay
-        .remove
+    // An invalid keep:/remove: is reported by merge_install.
+    let Ok(removed_names) = names_to_remove(
+        "install target",
+        &install_names(base.install.as_deref().unwrap_or_default()),
+        &install_overlay.keep,
+        &install_overlay.remove,
+    ) else {
+        return;
+    };
+    let removed: HashSet<String> = removed_names
         .iter()
         .filter(|name| !redefined.contains(name.as_str()))
         .map(|name| format!("install-{}", name))

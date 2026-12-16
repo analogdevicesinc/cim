@@ -127,6 +127,7 @@ fn test_merge_gits_overlay_remove() {
     let base = create_complex_sdk_config().gits;
     let overlay = GitsOverlay {
         remove: vec!["application".to_string()],
+        keep: None,
         modify: vec![],
     };
 
@@ -140,6 +141,7 @@ fn test_merge_gits_overlay_modify_overrides_only_patched_fields() {
     let base = create_complex_sdk_config().gits;
     let overlay = GitsOverlay {
         remove: vec![],
+        keep: None,
         modify: vec![GitPatch {
             name: "middleware".to_string(),
             url: None,
@@ -174,6 +176,7 @@ fn test_merge_gits_overlay_modify_can_target_own_new_entry() {
     )];
     let overlay = GitsOverlay {
         remove: vec![],
+        keep: None,
         modify: vec![GitPatch {
             name: "drone-camera".to_string(),
             url: None,
@@ -197,6 +200,7 @@ fn test_merge_gits_overlay_remove_missing_errors() {
     let base = create_complex_sdk_config().gits;
     let overlay = GitsOverlay {
         remove: vec!["does-not-exist".to_string()],
+        keep: None,
         modify: vec![],
     };
 
@@ -210,6 +214,7 @@ fn test_merge_gits_overlay_modify_missing_errors() {
     let base = create_complex_sdk_config().gits;
     let overlay = GitsOverlay {
         remove: vec![],
+        keep: None,
         modify: vec![GitPatch {
             name: "does-not-exist".to_string(),
             url: None,
@@ -240,6 +245,7 @@ fn test_merge_gits_remove_then_own_redefine_allows_replacement() {
     )];
     let overlay = GitsOverlay {
         remove: vec!["middleware".to_string()],
+        keep: None,
         modify: vec![],
     };
 
@@ -266,6 +272,7 @@ fn test_merge_toolchains_own_remove_modify() {
     let own = Some(vec![new_toolchain("c")]);
     let overlay = ToolchainsOverlay {
         remove: vec!["a".to_string()],
+        keep: None,
         modify: vec![ToolchainPatch {
             name: "b".to_string(),
             url: None,
@@ -322,6 +329,7 @@ fn test_merge_install_own_remove_modify() {
     let own = Some(vec![new_install("c", Some(vec!["b"]))]);
     let overlay = InstallOverlay {
         remove: vec!["a".to_string()],
+        keep: None,
         modify: vec![InstallPatch {
             name: "b".to_string(),
             depends_on: None,
@@ -355,6 +363,7 @@ fn test_merge_copy_files_own_remove_modify() {
     let own = Some(vec![new_copy_file("patches/c.patch")]);
     let overlay = CopyFilesOverlay {
         remove: vec!["patches/a.patch".to_string()],
+        keep: None,
         modify: vec![CopyFilePatch {
             dest: "patches/b.patch".to_string(),
             source: Some("https://example.com/new-b".to_string()),
@@ -383,6 +392,7 @@ fn test_merge_copy_files_remove_missing_errors() {
     let base = Some(vec![new_copy_file("patches/a.patch")]);
     let overlay = CopyFilesOverlay {
         remove: vec!["patches/missing.patch".to_string()],
+        keep: None,
         modify: vec![],
     };
 
@@ -407,6 +417,7 @@ fn test_merge_variables_set_and_remove() {
     let overlay = VariablesOverlay {
         set,
         remove: vec!["KEEP_ME".to_string()],
+        keep: None,
     };
 
     let merged = merge_variables(Some(base), None, Some(&overlay))
@@ -438,6 +449,7 @@ fn test_merge_variables_remove_missing_errors() {
     let overlay = VariablesOverlay {
         set: HashMap::new(),
         remove: vec!["DOES_NOT_EXIST".to_string()],
+        keep: None,
     };
 
     let err = merge_variables(None, None, Some(&overlay)).unwrap_err();
@@ -462,6 +474,7 @@ fn test_apply_overlay_merges_own_entries_and_overrides_scalars() {
     let overlay = OverlayConfig {
         gits: Some(GitsOverlay {
             remove: vec!["application".to_string()],
+            keep: None,
             modify: vec![],
         }),
         toolchains: None,
@@ -664,6 +677,7 @@ fn remove_install(names: &[&str]) -> OverlayConfig {
     OverlayConfig {
         install: Some(InstallOverlay {
             remove: names.iter().map(|s| s.to_string()).collect(),
+            keep: None,
             modify: vec![],
         }),
         ..Default::default()
@@ -1316,6 +1330,7 @@ fn test_compute_owned_entries_across_all_sections() {
     let overlay = OverlayConfig {
         gits: Some(GitsOverlay {
             remove: vec!["mcuboot".to_string()],
+            keep: None,
             modify: vec![GitPatch {
                 name: "zephyr".to_string(),
                 url: None,
@@ -1331,6 +1346,7 @@ fn test_compute_owned_entries_across_all_sections() {
         toolchains: None,
         install: Some(InstallOverlay {
             remove: vec![],
+            keep: None,
             modify: vec![InstallPatch {
                 name: "protoc".to_string(),
                 depends_on: None,
@@ -1416,4 +1432,187 @@ fn test_apply_overlay_custom_phases_inherited_and_overridden() {
         vec!["echo derived lint".to_string()]
     );
     assert!(merged.custom_phases.contains_key("deploy"));
+}
+
+// ---------------------------------------------------------------------
+// overlay keep: inherit only the listed base entries
+// ---------------------------------------------------------------------
+
+fn keep_gits(names: &[&str]) -> OverlayConfig {
+    OverlayConfig {
+        gits: Some(GitsOverlay {
+            keep: Some(names.iter().map(|s| s.to_string()).collect()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+fn base_with_gits(names: &[&str]) -> dsdk_cli::config::SdkConfig {
+    let mut base = create_minimal_sdk_config();
+    base.gits = names
+        .iter()
+        .map(|n| new_git(n, &format!("https://example.com/{}.git", n), "main"))
+        .collect();
+    base
+}
+
+fn git_names(config: &dsdk_cli::config::SdkConfig) -> Vec<&str> {
+    config.gits.iter().map(|g| g.name.as_str()).collect()
+}
+
+#[test]
+fn test_keep_inherits_only_listed_gits_and_keeps_own() {
+    let mut derived = create_minimal_sdk_config();
+    derived.gits = vec![new_git("own", "https://example.com/own.git", "main")];
+    let merged = apply_overlay(
+        base_with_gits(&["a", "b", "c"]),
+        derived,
+        &keep_gits(&["c", "a"]),
+    )
+    .expect("merge");
+    assert_eq!(git_names(&merged), vec!["a", "c", "own"]);
+}
+
+#[test]
+fn test_keep_does_not_inherit_entries_the_base_adds_later() {
+    let merged = apply_overlay(
+        base_with_gits(&["a", "new-in-base"]),
+        create_minimal_sdk_config(),
+        &keep_gits(&["a"]),
+    )
+    .expect("merge");
+    assert_eq!(git_names(&merged), vec!["a"]);
+}
+
+#[test]
+fn test_keep_empty_inherits_no_gits() {
+    let merged = apply_overlay(
+        base_with_gits(&["a", "b"]),
+        create_minimal_sdk_config(),
+        &keep_gits(&[]),
+    )
+    .expect("merge");
+    assert!(merged.gits.is_empty());
+}
+
+#[test]
+fn test_keep_of_a_name_missing_in_base_is_an_error() {
+    let err = apply_overlay(
+        base_with_gits(&["a"]),
+        create_minimal_sdk_config(),
+        &keep_gits(&["a", "gone"]),
+    )
+    .expect_err("stale keep");
+    assert!(err.contains("cannot keep git 'gone'"), "{}", err);
+}
+
+#[test]
+fn test_keep_and_remove_together_is_an_error() {
+    let overlay = OverlayConfig {
+        gits: Some(GitsOverlay {
+            keep: Some(vec!["a".to_string()]),
+            remove: vec!["b".to_string()],
+            modify: vec![],
+        }),
+        ..Default::default()
+    };
+    let err = apply_overlay(
+        base_with_gits(&["a", "b"]),
+        create_minimal_sdk_config(),
+        &overlay,
+    )
+    .expect_err("both");
+    assert!(err.contains("either keep: or remove:"), "{}", err);
+}
+
+#[test]
+fn test_keep_install_strips_refs_to_dropped_steps() {
+    let overlay = OverlayConfig {
+        install: Some(InstallOverlay {
+            keep: Some(vec!["step-a".to_string()]),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let merged = apply_overlay(
+        base_with_setup_steps(),
+        create_minimal_sdk_config(),
+        &overlay,
+    )
+    .expect("merge");
+    assert_eq!(deps(&merged.envsetup), vec!["install-step-a"]);
+    let names: Vec<&str> = merged
+        .install
+        .iter()
+        .flatten()
+        .map(|i| i.name.as_str())
+        .collect();
+    assert_eq!(names, vec!["step-a"]);
+}
+
+#[test]
+fn test_keep_variables_applies_to_base_only() {
+    let mut base = create_minimal_sdk_config();
+    base.variables = Some(HashMap::from([
+        ("KEPT".to_string(), "base".to_string()),
+        ("DROPPED".to_string(), "base".to_string()),
+        ("REDEFINED".to_string(), "base".to_string()),
+    ]));
+    let mut derived = create_minimal_sdk_config();
+    derived.variables = Some(HashMap::from([
+        ("REDEFINED".to_string(), "own".to_string()),
+        ("OWN".to_string(), "own".to_string()),
+    ]));
+    let overlay = OverlayConfig {
+        variables: Some(VariablesOverlay {
+            keep: Some(vec!["KEPT".to_string()]),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let vars = apply_overlay(base, derived, &overlay)
+        .expect("merge")
+        .variables
+        .expect("variables");
+    let mut keys: Vec<&str> = vars.keys().map(String::as_str).collect();
+    keys.sort();
+    assert_eq!(keys, vec!["KEPT", "OWN", "REDEFINED"]);
+    assert_eq!(vars["REDEFINED"], "own");
+}
+
+#[test]
+fn test_keep_copy_files_by_dest_and_parses_from_yaml() {
+    let overlay: OverlayConfig =
+        noyalib::from_str("copy_files:\n  keep: [docs/a.md]\ntoolchains:\n  keep: []\n")
+            .expect("parse");
+    let mut base = create_minimal_sdk_config();
+    base.copy_files = Some(vec![new_copy_file("docs/a.md"), new_copy_file("docs/b.md")]);
+    base.toolchains = Some(vec![new_toolchain("tc")]);
+    let merged = apply_overlay(base, create_minimal_sdk_config(), &overlay).expect("merge");
+    let dests: Vec<&str> = merged
+        .copy_files
+        .iter()
+        .flatten()
+        .map(|c| c.dest.as_str())
+        .collect();
+    assert_eq!(dests, vec!["docs/a.md"]);
+    assert!(merged.toolchains.unwrap_or_default().is_empty());
+}
+
+#[test]
+fn test_bare_keep_is_an_error_and_empty_list_keeps_nothing() {
+    // A bare "keep:" is YAML null; taking it for "no keep:" would silently
+    // inherit the whole base.
+    for section in ["gits", "toolchains", "install", "copy_files", "variables"] {
+        let bare = format!("{section}:\n  keep:\n");
+        let err = noyalib::from_str::<OverlayConfig>(&bare)
+            .expect_err(&bare)
+            .to_string();
+        assert!(err.contains("keep: needs a list"), "{section}: {err}");
+        assert!(err.contains("keep: []"), "{section}: {err}");
+
+        let empty = format!("{section}:\n  keep: []\n");
+        noyalib::from_str::<OverlayConfig>(&empty).expect(&empty);
+    }
 }
