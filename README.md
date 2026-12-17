@@ -1694,6 +1694,15 @@ targets. A fragment that does not include the base's one hides the
 base's targets. Make warns about a recipe that is defined twice, so add
 new targets in the derived fragment instead of redefining the base's.
 
+cim warns about fragments that went missing, since otherwise the only
+sign is a workspace without `<git>-<phase>` targets or a `make` error far
+from the cause. While merging, it warns when the base has a git that
+provides fragments and `keep:` or `remove:` left none in the result.
+`cim makefile` warns when fragments are configured but none is found, and
+when a `depends_on:` of a phase target or a `build_depends_on:` of a
+repository names a `<git>-<phase>` target that no fragment in use and no
+`makefile_include:` file defines.
+
 When an overlay removes an install step with `install: remove:`, cim
 also drops the base's references to it (`install-<name>` in the phase
 targets' `depends_on` and in the gits' `build_depends_on`), so the

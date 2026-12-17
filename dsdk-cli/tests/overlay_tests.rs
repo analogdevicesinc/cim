@@ -27,10 +27,10 @@ use dsdk_cli::config::{
     MakefileIncludeConfig, SdkTarget, ToolchainConfig,
 };
 use dsdk_cli::overlay::{
-    apply_overlay, compute_owned_entries, merge_copy_files, merge_gits, merge_install,
-    merge_toolchains, merge_variables, validate_dependencies, validate_inherit_usage,
-    CopyFilePatch, CopyFilesOverlay, GitPatch, GitsOverlay, InstallOverlay, InstallPatch,
-    OverlayConfig, ToolchainPatch, ToolchainsOverlay, VariablesOverlay,
+    apply_overlay, compute_owned_entries, dropped_fragment_git_warning, merge_copy_files,
+    merge_gits, merge_install, merge_toolchains, merge_variables, validate_dependencies,
+    validate_inherit_usage, CopyFilePatch, CopyFilesOverlay, GitPatch, GitsOverlay, InstallOverlay,
+    InstallPatch, OverlayConfig, ToolchainPatch, ToolchainsOverlay, VariablesOverlay,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -120,6 +120,26 @@ fn test_merge_gits_own_entry_colliding_with_base_errors() {
     assert!(err.contains("middleware"));
     assert!(err.contains("already exists"));
     assert!(err.contains("rename"));
+}
+
+#[test]
+fn test_dropped_fragment_git_is_warned_about_unless_another_one_remains() {
+    let git = |name: &str, marked: bool| GitConfig {
+        fragments: marked.then_some(true),
+        ..new_git(name, "https://example.com/x.git", "main")
+    };
+    let base = vec!["build".to_string()];
+
+    // keep:/remove: dropped the base's `build` and nothing replaced it.
+    let merged = vec![git("linux", false)];
+    let warning = dropped_fragment_git_warning(&base, &merged, &None).expect("warning");
+    assert!(warning.contains("'build'"), "{warning}");
+
+    // `build` is still there, or the target brought a marked git of its own.
+    assert!(dropped_fragment_git_warning(&base, &[git("build", false)], &None).is_none());
+    assert!(dropped_fragment_git_warning(&base, &[git("own", true)], &None).is_none());
+    // A base without a fragment git has nothing to lose.
+    assert!(dropped_fragment_git_warning(&[], &merged, &None).is_none());
 }
 
 #[test]

@@ -362,6 +362,114 @@ fn discover_overlay_phase_targets(
     phase_deps
 }
 
+/// Problems with the build fragments that would otherwise show up only as a
+/// `make` failure ("No rule to make target"), or not at all.
+///
+/// - Fragments are configured (a git marked `fragments: true`, or
+///   `build_folder:`) but no git has one. A common cause is that a derived
+///   target dropped the git that provides them with `keep:`/`remove:`.
+/// - A phase target's `depends_on:` or a git's `build_depends_on:` names a
+///   `<git>-<phase>` target that neither a fragment in use nor an explicit
+///   `makefile_include:` file defines.
+fn fragment_warnings<T: config::SdkConfigCore>(
+    workspace_path: &std::path::Path,
+    sdk_config: &T,
+    folders: &[String],
+    exclude: &[String],
+    phases: &[String],
+) -> Vec<String> {
+    let gits: Vec<&config::GitConfig> = sdk_config
+        .gits()
+        .iter()
+        .filter(|g| !exclude.iter().any(|n| n == &g.name))
+        .collect();
+    let in_use: Vec<Vec<std::path::PathBuf>> = gits
+        .iter()
+        .map(|g| fragment_files_in_use(workspace_path, folders, &g.name))
+        .collect();
+    let mut warnings = Vec::new();
+
+    let configured =
+        !config::fragment_gits(sdk_config.gits()).is_empty() || sdk_config.build_folder().is_some();
+    // With nothing but the fragment git(s) in sight, as in a workspace
+    // initialized with --match for them alone, no git could have a fragment.
+    let providers = config::build_fragment_gits(sdk_config.gits(), sdk_config.build_folder());
+    let could_have_one = gits.iter().any(|g| !providers.contains(&g.name));
+    if configured && could_have_one && in_use.iter().all(|files| files.is_empty()) {
+        let missing: Vec<&String> = providers
+            .iter()
+            .filter(|name| !sdk_config.gits().iter().any(|g| &g.name == *name))
+            .collect();
+        let hint = if missing.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "; the git that provides them ({}) is not in gits:",
+                missing
+                    .iter()
+                    .map(|n| n.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
+        warnings.push(format!(
+            "no build fragment <git>.mk found in {}{}",
+            folders.join(", "),
+            hint
+        ));
+    }
+
+    let mut defined = String::new();
+    for path in in_use.iter().flatten() {
+        defined.push_str(&std::fs::read_to_string(path).unwrap_or_default());
+        defined.push('\n');
+    }
+    let explicit = sdk_config
+        .makefile_include()
+        .map(|mi| mi.files().join("\n"))
+        .unwrap_or_default();
+    for path in makefile_includes(&explicit, workspace_path) {
+        defined.push_str(&std::fs::read_to_string(path).unwrap_or_default());
+        defined.push('\n');
+    }
+
+    let mut required: Vec<(String, String)> = Vec::new();
+    for phase in phases {
+        for dep in sdk_config
+            .phase_target(phase)
+            .and_then(|t| t.depends_on())
+            .unwrap_or(&[])
+        {
+            required.push((format!("{}:", phase), dep.clone()));
+        }
+    }
+    for git in sdk_config.gits() {
+        for dep in git.build_depends_on.iter().flatten() {
+            required.push((format!("{}'s build_depends_on:", git.name), dep.clone()));
+        }
+    }
+    for (owner, dep) in required {
+        for (git, files) in gits.iter().zip(&in_use) {
+            let basename = git.name.rsplit('/').next().unwrap_or(&git.name);
+            if !phases.iter().any(|p| dep == format!("{}-{}", basename, p))
+                || makefile_contains_target(&defined, &dep)
+            {
+                continue;
+            }
+            let reason = if files.is_empty() {
+                format!("{}.mk is not in {}", basename, folders.join(", "))
+            } else {
+                "the fragment in use does not define it".to_string()
+            };
+            let warning = format!("{} '{}' is not defined: {}", owner, dep, reason);
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
+    }
+    warnings
+}
+
 /// Emit the auto-generated directory variables from gits.
 fn emit_git_dir_vars<T: config::SdkConfigCore>(makefile: &mut String, sdk_config: &T) {
     let git_dir_vars = match dsdk_cli::workspace::generate_git_dir_vars(
@@ -688,13 +796,11 @@ pub(crate) fn generate_makefile_content<T: config::SdkConfigCore>(
     // Discover overlay phase targets (e.g. u-boot-build, linux-clean)
     let phase_deps: std::collections::HashMap<String, Vec<String>> =
         if let Some(ws) = workspace_path {
-            discover_overlay_phase_targets(
-                ws,
-                sdk_config.gits(),
-                &config::fragment_folders(sdk_config.gits(), sdk_config.build_folder()),
-                &exclude_names,
-                &phases,
-            )
+            let folders = config::fragment_folders(sdk_config.gits(), sdk_config.build_folder());
+            for warning in fragment_warnings(ws, sdk_config, &folders, &exclude_names, &phases) {
+                messages::info(&format!("Warning: {}", warning));
+            }
+            discover_overlay_phase_targets(ws, sdk_config.gits(), &folders, &exclude_names, &phases)
         } else {
             std::collections::HashMap::new()
         };
@@ -1149,6 +1255,92 @@ mod tests {
         assert_eq!(folders, vec!["build-own", "build"]);
         let found = discover_git_mk_files(tmp.path(), &gits, &folders, &[]);
         assert_eq!(found, vec!["build-own/linux.mk", "build/u-boot.mk"]);
+    }
+
+    fn warnings_for(files: &[(&str, &str)], config: &config::SdkConfig) -> Vec<String> {
+        let tmp = tempfile::tempdir().unwrap();
+        for (path, content) in files {
+            let path = tmp.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        }
+        let folders = config::fragment_folders(&config.gits, &config.build_folder);
+        fragment_warnings(
+            tmp.path(),
+            config,
+            &folders,
+            &[],
+            &config::SdkConfigCore::phases(config),
+        )
+    }
+
+    fn fragment_config(marked: Option<&str>, depends_on: &[&str]) -> config::SdkConfig {
+        let git = |name: &str| config::GitConfig {
+            name: name.to_string(),
+            url: format!("https://example.com/{name}.git"),
+            commit: "main".to_string(),
+            fragments: (Some(name) == marked).then_some(true),
+            ..Default::default()
+        };
+        config::SdkConfig {
+            gits: vec![git("build"), git("linux")],
+            build: Some(config::SdkTarget::CommandsWithDeps {
+                commands: vec![],
+                depends_on: Some(depends_on.iter().map(|d| d.to_string()).collect()),
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_fragment_warnings_for_a_prerequisite_no_fragment_defines() {
+        let config = fragment_config(None, &["linux-build"]);
+        let warnings = warnings_for(&[], &config);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("linux-build"));
+        assert!(warnings[0].contains("linux.mk is not in build"));
+
+        let warnings = warnings_for(&[("build/linux.mk", "linux-clean:\n")], &config);
+        assert!(warnings[0].contains("does not define it"), "{warnings:?}");
+
+        let warnings = warnings_for(&[("build/linux.mk", "linux-build:\n")], &config);
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn test_fragment_warnings_accept_a_target_from_an_explicit_include() {
+        let mut config = fragment_config(None, &["linux-build"]);
+        config.makefile_include = Some(config::MakefileInclude::Legacy(vec![
+            "include $(WORKSPACE)/extra.mk".to_string(),
+        ]));
+        let warnings = warnings_for(&[("extra.mk", "linux-build:\n")], &config);
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn test_fragment_warnings_when_configured_fragments_are_all_missing() {
+        let marked = fragment_config(Some("build"), &[]);
+        let warnings = warnings_for(&[], &marked);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("no build fragment"));
+        assert!(warnings_for(&[("build/linux.mk", "")], &marked).is_empty());
+
+        let mut dropped = fragment_config(None, &[]);
+        dropped.build_folder = Some(vec!["gone".to_string()]);
+        let warnings = warnings_for(&[], &dropped);
+        assert!(
+            warnings[0].contains("(gone) is not in gits:"),
+            "{warnings:?}"
+        );
+
+        // Only the fragment git itself, as after init --match for it: no git
+        // could have a fragment, so nothing is missing.
+        let mut only_build = marked.clone();
+        only_build.gits.retain(|g| g.name == "build");
+        assert!(warnings_for(&[], &only_build).is_empty());
+
+        // Nothing configured: a target without fragments is fine.
+        assert!(warnings_for(&[], &fragment_config(None, &[])).is_empty());
     }
 
     #[test]
