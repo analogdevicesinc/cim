@@ -44,10 +44,10 @@ pub const OVERLAYS_DIR: &str = ".cim/target-overlays";
 ///
 /// Returns paths sorted with the bare-named file first (if present), then
 /// ancestor files in alphabetical order, for deterministic output. Since
-/// os-dependencies.yml/python-dependencies.yml are not overlay-able (each
-/// level's file is applied independently, in full -- see the module docs in
-/// `overlay.rs`), callers are expected to process every returned file
-/// separately; running the same underlying install command more than once
+/// os-dependencies.yml/python-dependencies.yml are never merged (each
+/// level's file is applied independently; only `load_dependency_files` takes
+/// out the packages that an overlay drops), callers are expected to process
+/// every returned file separately; running the same underlying install command more than once
 /// (e.g. `brew install`/`apt install`/`pip install`) is expected and fine.
 pub fn discover_dependency_files(workspace_path: &Path, base_filename: &str) -> Vec<PathBuf> {
     let bare_path = workspace_path.join(base_filename);
@@ -77,6 +77,79 @@ pub fn discover_dependency_files(workspace_path: &Path, base_filename: &str) -> 
     }
     result.extend(ancestor_paths);
     result
+}
+
+/// A workspace's dependency files like [`discover_dependency_files`] finds
+/// them, each with its content once the packages dropped by the `overlay:`
+/// keys of the levels above it are taken out (see
+/// [`crate::dependency_overlay`]). The content is `None` when no level of
+/// the workspace's `extends:` chain drops packages of this kind of file, or
+/// for a file that belongs to no level: install from the file as it is.
+pub fn load_dependency_files(
+    workspace_path: &Path,
+    base_filename: &str,
+) -> Result<Vec<(PathBuf, Option<noyalib::Value>)>, String> {
+    use crate::dependency_overlay::{apply_dependency_overlays, DependencyLevel, PackageKind};
+
+    let files = discover_dependency_files(workspace_path, base_filename);
+    let kind = if base_filename == OS_DEPS_FILE {
+        PackageKind::Os
+    } else {
+        PackageKind::Python
+    };
+
+    // The chain as recorded in the workspace, derived level first: the
+    // primary sdk.yml, then `<target>-sdk.yml` for every base.
+    let overlays_dir = workspace_path.join(OVERLAYS_DIR);
+    let mut chain: Vec<(PathBuf, DependencyLevel)> = Vec::new();
+    let mut sdk_path = workspace_path.join(SDK_CONFIG_FILE);
+    let mut dep_path = workspace_path.join(base_filename);
+    loop {
+        if !sdk_path.is_file() {
+            break;
+        }
+        let level = config::load_config(&sdk_path)
+            .map_err(|e| format!("Failed to load {}: {}", sdk_path.display(), e))?;
+        let overlay = level.overlay.and_then(|o| match kind {
+            PackageKind::Os => o.os_dependencies,
+            PackageKind::Python => o.python_dependencies,
+        });
+        let file = if dep_path.is_file() {
+            let text = fs::read_to_string(&dep_path)
+                .map_err(|e| format!("Failed to read {}: {}", dep_path.display(), e))?;
+            Some(
+                noyalib::from_str(&text)
+                    .map_err(|e| format!("Failed to parse {}: {}", dep_path.display(), e))?,
+            )
+        } else {
+            None
+        };
+        chain.push((dep_path, DependencyLevel { file, overlay }));
+        let Some(extends) = level.extends else {
+            break;
+        };
+        sdk_path = overlays_dir.join(format!("{}-{}", extends.target, SDK_CONFIG_FILE));
+        dep_path = overlays_dir.join(format!("{}-{}", extends.target, base_filename));
+    }
+
+    if chain.iter().all(|(_, level)| level.overlay.is_none()) {
+        return Ok(files.into_iter().map(|path| (path, None)).collect());
+    }
+    chain.reverse();
+    let (paths, mut levels): (Vec<PathBuf>, Vec<DependencyLevel>) = chain.into_iter().unzip();
+    apply_dependency_overlays(&mut levels, kind)?;
+    let filtered: std::collections::HashMap<PathBuf, noyalib::Value> = paths
+        .into_iter()
+        .zip(levels)
+        .filter_map(|(path, level)| level.file.map(|file| (path, file)))
+        .collect();
+    Ok(files
+        .into_iter()
+        .map(|path| {
+            let content = filtered.get(&path).cloned();
+            (path, content)
+        })
+        .collect())
 }
 
 /// Get the user's home directory path.
@@ -1733,6 +1806,49 @@ mod tests {
             found,
             vec![overlays_dir.join("platform-sdk-python-dependencies.yml")]
         );
+    }
+
+    #[test]
+    fn test_load_dependency_files_applies_the_overlays_of_the_levels_above() {
+        let (_temp_dir, workspace_path) = create_test_workspace();
+        let overlays_dir = workspace_path.join(OVERLAYS_DIR);
+        fs::create_dir_all(&overlays_dir).unwrap();
+        fs::write(
+            workspace_path.join(SDK_CONFIG_FILE),
+            "extends: base\noverlay:\n  python_dependencies:\n    remove: [sphinx]\n",
+        )
+        .unwrap();
+        fs::write(overlays_dir.join("base-sdk.yml"), "gits: []\n").unwrap();
+        let base_file = overlays_dir.join("base-python-dependencies.yml");
+        fs::write(
+            &base_file,
+            "profiles:\n  docs:\n    packages: [sphinx, rich]\ndefault: docs\n",
+        )
+        .unwrap();
+        let own_file = workspace_path.join(PYTHON_DEPS_FILE);
+        fs::write(
+            &own_file,
+            "profiles:\n  own:\n    packages: [sphinx]\ndefault: own\n",
+        )
+        .unwrap();
+
+        let files = load_dependency_files(&workspace_path, PYTHON_DEPS_FILE).unwrap();
+        let paths: Vec<&PathBuf> = files.iter().map(|(p, _)| p).collect();
+        assert_eq!(paths, vec![&own_file, &base_file]);
+        let text = |i: usize| noyalib::to_string(files[i].1.as_ref().unwrap()).unwrap();
+        // The target's own file keeps what the overlay removes from its base.
+        assert!(text(0).contains("sphinx"), "{}", text(0));
+        assert!(
+            !text(1).contains("sphinx") && text(1).contains("rich"),
+            "{}",
+            text(1)
+        );
+
+        // No os-dependencies.yml overlay: the files are used as they are.
+        fs::write(workspace_path.join(OS_DEPS_FILE), "linux: {}\n").unwrap();
+        let files = load_dependency_files(&workspace_path, OS_DEPS_FILE).unwrap();
+        assert_eq!(files.len(), 1);
+        assert!(files[0].1.is_none());
     }
 
     #[test]

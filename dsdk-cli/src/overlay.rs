@@ -45,6 +45,7 @@ use crate::config::{
     deserialize_string_or_vec, CopyFileConfig, GitConfig, InstallConfig, MakefileInclude,
     MakefileIncludeConfig, SdkConfig, SdkConfigCore, SdkTarget, ToolchainConfig,
 };
+use crate::dependency_overlay::DependenciesOverlay;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -238,6 +239,12 @@ pub struct OverlayConfig {
     pub copy_files: Option<CopyFilesOverlay>,
     #[serde(default)]
     pub variables: Option<VariablesOverlay>,
+    /// Packages of the base levels' `os-dependencies.yml` files to drop.
+    #[serde(default)]
+    pub os_dependencies: Option<DependenciesOverlay>,
+    /// Packages of the base levels' `python-dependencies.yml` files to drop.
+    #[serde(default)]
+    pub python_dependencies: Option<DependenciesOverlay>,
 }
 
 /// Reads a `keep:` list. A `keep:` with nothing after it is YAML's null,
@@ -258,7 +265,7 @@ where
 /// The base entries a section's overlay removes: its `remove:` list, or
 /// with `keep:`, every base entry that is not kept. A kept name the base
 /// doesn't have is an error, so a `keep:` list can't silently go stale.
-fn names_to_remove(
+pub(crate) fn names_to_remove(
     kind: &str,
     base_names: &[String],
     keep: &Option<Vec<String>>,

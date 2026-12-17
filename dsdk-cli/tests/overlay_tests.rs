@@ -481,6 +481,7 @@ fn test_apply_overlay_merges_own_entries_and_overrides_scalars() {
         install: None,
         copy_files: None,
         variables: None,
+        ..Default::default()
     };
 
     let merged = apply_overlay(base, derived, &overlay).expect("apply_overlay should succeed");
@@ -1357,6 +1358,7 @@ fn test_compute_owned_entries_across_all_sections() {
         }),
         copy_files: None,
         variables: None,
+        ..Default::default()
     };
 
     let owned = compute_owned_entries(&derived, &overlay);
@@ -1611,6 +1613,20 @@ fn test_bare_keep_is_an_error_and_empty_list_keeps_nothing() {
             .to_string();
         assert!(err.contains("keep: needs a list"), "{section}: {err}");
         assert!(err.contains("keep: []"), "{section}: {err}");
+
+        let empty = format!("{section}:\n  keep: []\n");
+        noyalib::from_str::<OverlayConfig>(&empty).expect(&empty);
+    }
+}
+
+#[test]
+fn test_bare_keep_in_a_dependency_overlay_is_an_error() {
+    for section in ["os_dependencies", "python_dependencies"] {
+        let bare = format!("{section}:\n  keep:\n");
+        let err = noyalib::from_str::<OverlayConfig>(&bare)
+            .expect_err(&bare)
+            .to_string();
+        assert!(err.contains("keep: needs a list"), "{section}: {err}");
 
         let empty = format!("{section}:\n  keep: []\n");
         noyalib::from_str::<OverlayConfig>(&empty).expect(&empty);
