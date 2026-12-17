@@ -201,15 +201,23 @@ pub(crate) fn resolve_chain(source: &ChainSource<'_>) -> Result<ResolvedChain, S
 /// Write `merged` (the chain's merged config, possibly adjusted by the
 /// caller) as a standalone target into the existing directory `output`.
 /// `target` is the name the output exposes through its root `.cim.yml`.
+///
+/// `fragments` are workspace files to ship as they are, each with a
+/// `copy_files:` entry of its own, unless the merged config already has one
+/// for the same `dest`.
 pub(crate) fn write_flattened(
     chain: &ResolvedChain,
     mut merged: config::SdkConfig,
     target: &str,
     output: &Path,
+    fragments: Option<&WorkspaceFiles<'_>>,
 ) -> Result<(), String> {
     validate_target_name(target).map_err(|e| e.to_string())?;
     if let Some(copy_files) = merged.copy_files.as_mut() {
         copy_local_sources(copy_files, &chain.level_dirs[0], &chain.level_dirs, output)?;
+    }
+    if let Some(files) = fragments {
+        ship_workspace_files(&mut merged, files, output)?;
     }
 
     let content =
@@ -267,6 +275,56 @@ pub(crate) fn write_flattened(
     if out_py.exists() {
         config::load_python_dependencies(&out_py)
             .map_err(|e| format!("Flattened {} is invalid: {}", PYTHON_DEPS_FILE, e))?;
+    }
+    Ok(())
+}
+
+/// Files of a workspace to put in a flattened target.
+pub(crate) struct WorkspaceFiles<'a> {
+    pub workspace: &'a Path,
+    /// Workspace-relative paths.
+    pub files: &'a [PathBuf],
+}
+
+/// Copy `files` into `output` at the same relative paths and make sure
+/// `merged` has a `copy_files:` entry that puts each one back.
+fn ship_workspace_files(
+    merged: &mut config::SdkConfig,
+    files: &WorkspaceFiles<'_>,
+    output: &Path,
+) -> Result<(), String> {
+    for rel in files.files {
+        let dest = rel.to_string_lossy().into_owned();
+        let known = merged
+            .copy_files
+            .iter()
+            .flatten()
+            .any(|c| c.dest.trim_start_matches("./") == dest);
+        if known {
+            continue;
+        }
+        let from = files.workspace.join(rel);
+        let to = output.join(rel);
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Cannot create {}: {}", parent.display(), e))?;
+        }
+        std::fs::copy(&from, &to)
+            .map_err(|e| format!("Failed to copy {}: {}", from.display(), e))?;
+        merged
+            .copy_files
+            .get_or_insert_with(Vec::new)
+            .push(config::CopyFileConfig {
+                source: dest.clone(),
+                dest,
+                cache: None,
+                sha256: None,
+                post_data: None,
+                symlink: None,
+                headers: None,
+                basic_auth: None,
+                os: None,
+            });
     }
     Ok(())
 }

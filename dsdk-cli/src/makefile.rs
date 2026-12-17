@@ -258,6 +258,67 @@ fn fragment_files_in_use(
     in_use
 }
 
+/// The build fragments a flattened release has to ship, found in a workspace.
+#[derive(Debug, Default)]
+pub(crate) struct FragmentExport {
+    /// Workspace-relative paths of the fragments in use: for each git, the
+    /// one that wins plus the shadowed ones it includes.
+    pub files: Vec<std::path::PathBuf>,
+    /// Fragments in use that are outside the workspace and so cannot be
+    /// shipped.
+    pub outside: Vec<std::path::PathBuf>,
+    /// (fragment, included file): a fragment includes a file from one of the
+    /// fragment repositories that is not itself a fragment in use, so the
+    /// release would miss it.
+    pub helpers: Vec<(std::path::PathBuf, std::path::PathBuf)>,
+}
+
+/// Find the fragments the generated Makefile of `workspace_path` uses, for
+/// the gits left in a merged config. `provider_gits` are the gits that hold
+/// the fragment folders; `exclude` is the `makefile_include: exclude:` list.
+pub(crate) fn export_fragments(
+    workspace_path: &std::path::Path,
+    gits: &[config::GitConfig],
+    folders: &[String],
+    provider_gits: &[String],
+    exclude: &[String],
+) -> FragmentExport {
+    let mut export = FragmentExport::default();
+    let mut used: Vec<std::path::PathBuf> = Vec::new();
+    for git in gits
+        .iter()
+        .filter(|g| !exclude.iter().any(|n| n == &g.name))
+    {
+        for path in fragment_files_in_use(workspace_path, folders, &git.name) {
+            if !used.contains(&path) {
+                used.push(path);
+            }
+        }
+    }
+    for path in &used {
+        match path.strip_prefix(workspace_path) {
+            Ok(rel) => export.files.push(rel.to_path_buf()),
+            Err(_) => export.outside.push(path.clone()),
+        }
+    }
+    let provider_dirs: Vec<std::path::PathBuf> = provider_gits
+        .iter()
+        .map(|g| workspace_path.join(g))
+        .collect();
+    for path in &used {
+        let content = std::fs::read_to_string(path).unwrap_or_default();
+        for included in makefile_includes(&content, workspace_path) {
+            let in_provider = provider_dirs.iter().any(|d| included.starts_with(d));
+            if in_provider && included.exists() && !used.contains(&included) {
+                let rel =
+                    |p: &std::path::Path| p.strip_prefix(workspace_path).unwrap_or(p).to_path_buf();
+                export.helpers.push((rel(path), rel(&included)));
+            }
+        }
+    }
+    export
+}
+
 /// The files named by `include`/`-include`/`sinclude` lines, with
 /// `$(WORKSPACE)` expanded. Relative paths are relative to the workspace,
 /// where the generated Makefile runs.

@@ -579,7 +579,17 @@ fn write_flattened_release(
             .tempdir_in(parent)
             .map_err(|e| format!("Cannot create a directory in {}: {}", parent.display(), e))?
     };
-    crate::flatten_export::write_flattened(&chain, merged, &marker.target, staging.path())?;
+    let fragment_files = prepare_fragment_export(workspace_path, &mut merged)?;
+    crate::flatten_export::write_flattened(
+        &chain,
+        merged,
+        &marker.target,
+        staging.path(),
+        Some(&crate::flatten_export::WorkspaceFiles {
+            workspace: workspace_path,
+            files: &fragment_files,
+        }),
+    )?;
     crate::flatten_export::report_removed_names(staging.path(), &chain.removed_names()?);
 
     let denied = crate::flatten_export::find_matches(staging.path(), &deny);
@@ -610,6 +620,131 @@ fn write_flattened_release(
     fs::rename(staging.keep(), output)
         .map_err(|e| format!("Cannot move the release to {}: {}", output.display(), e))?;
     Ok(outcome)
+}
+
+/// Make a flattened release ship the build fragments in use and nothing
+/// else of the fragment repositories.
+///
+/// The repositories that provide the `build_folder:` folders are taken out
+/// of `merged`: they hold the fragments of every repository of every level,
+/// also those the release no longer has, and the ones another fragment
+/// shadows. A `copy_files:` entry that puts a fragment that is not in use
+/// into a fragment folder goes too. Returns the workspace-relative fragments
+/// in use, which are shipped at the same paths, so the `build_folder:` list
+/// and the `include`s in the fragments stay valid.
+fn prepare_fragment_export(
+    workspace_path: &Path,
+    merged: &mut config::SdkConfig,
+) -> Result<Vec<PathBuf>, String> {
+    use config::SdkConfigCore;
+
+    let folders = config::fragment_folders(&merged.gits, &merged.build_folder);
+    let providers = config::build_fragment_gits(&merged.gits, &merged.build_folder);
+    let exclude: Vec<String> = merged
+        .makefile_include()
+        .map(|mi| mi.exclude().to_vec())
+        .unwrap_or_default();
+    let export = crate::makefile::export_fragments(
+        workspace_path,
+        &merged.gits,
+        &folders,
+        &providers,
+        &exclude,
+    );
+
+    if !export.outside.is_empty() {
+        return Err(format!(
+            "A build fragment in use is outside the workspace and cannot be \
+             shipped: {}",
+            export.outside[0].display()
+        ));
+    }
+    if let Some((fragment, helper)) = export.helpers.first() {
+        return Err(format!(
+            "{} includes {}, which is not a build fragment in use; a release \
+             would not have it",
+            fragment.display(),
+            helper.display()
+        ));
+    }
+
+    // A copy_files entry that puts an unused fragment into a fragment folder.
+    let in_folder = |dest: &str| {
+        let dest = Path::new(dest.trim_start_matches("./"));
+        dest.extension().is_some_and(|e| e == "mk")
+            && folders.iter().any(|f| {
+                let f = f.replace("${{ WORKSPACE }}", ".");
+                dest.parent() == Some(Path::new(f.trim_start_matches("./").trim_end_matches('/')))
+            })
+    };
+    if let Some(copy_files) = merged.copy_files.as_mut() {
+        copy_files.retain(|c| {
+            !in_folder(&c.dest)
+                || export
+                    .files
+                    .iter()
+                    .any(|f| f == Path::new(c.dest.trim_start_matches("./")))
+        });
+    }
+
+    // Gits marked `fragments: true` go with their repositories, so the
+    // release names the folders that hold fragments instead. `folders` is
+    // in search order and `build_folder:` lists the winning folder last.
+    if !config::fragment_gits(&merged.gits).is_empty() {
+        let used: Vec<String> = folders
+            .iter()
+            .rev()
+            .filter(|f| {
+                export
+                    .files
+                    .iter()
+                    .any(|p| p.parent() == Some(Path::new(f)))
+            })
+            .cloned()
+            .collect();
+        merged.build_folder = (!used.is_empty()).then_some(used);
+    }
+
+    // The fragment repositories.
+    let dropped: Vec<String> = merged
+        .gits
+        .iter()
+        .filter(|g| providers.contains(&g.name))
+        .map(|g| g.name.clone())
+        .collect();
+    if !dropped.is_empty() {
+        merged.gits.retain(|g| !dropped.contains(&g.name));
+        for git in &mut merged.gits {
+            for list in [&mut git.build_depends_on, &mut git.git_depends_on]
+                .into_iter()
+                .flatten()
+            {
+                list.retain(|n| !dropped.contains(n));
+            }
+        }
+        messages::status(&format!(
+            "\nBuild fragments: shipping {} file(s) in use instead of the repositor{} {}",
+            export.files.len(),
+            if dropped.len() == 1 { "y" } else { "ies" },
+            dropped.join(", ")
+        ));
+        // Whatever else still names a dropped repository would break.
+        let mut rest = merged.clone();
+        rest.build_folder = None;
+        let text = dsdk_cli::flatten::flatten_sdk_config(&rest).unwrap_or_default();
+        for name in &dropped {
+            if let Ok(re) = Regex::new(&format!(r"(^|[^A-Za-z0-9_.-]){}/", regex::escape(name))) {
+                if re.is_match(&text) {
+                    messages::info(&format!(
+                        "Warning: the release still refers to files in '{}/', \
+                         which it no longer has",
+                        name
+                    ));
+                }
+            }
+        }
+    }
+    Ok(export.files)
 }
 
 /// The manifest source root to resolve a flattened release's chain from.
@@ -2106,6 +2241,177 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::TempDir;
+
+    fn fragment_git(name: &str) -> config::GitConfig {
+        config::GitConfig {
+            name: name.to_string(),
+            url: "https://example.com/x.git".to_string(),
+            commit: "main".to_string(),
+            ..Default::default()
+        }
+    }
+
+    fn write_file(root: &Path, rel: &str, content: &str) {
+        let path = root.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+
+    fn layered_fragments_config() -> config::SdkConfig {
+        config::SdkConfig {
+            gits: vec![
+                fragment_git("build"),
+                fragment_git("app"),
+                fragment_git("gone"),
+            ],
+            build_folder: Some(vec!["build".to_string(), "build-own".to_string()]),
+            copy_files: Some(vec![
+                copy_entry("frag/own-app.mk", "build-own/app.mk"),
+                copy_entry("frag/app.mk", "build/app.mk"),
+                copy_entry("frag/other.mk", "build/other.mk"),
+                copy_entry("extra.mk", "extra.mk"),
+            ]),
+            ..Default::default()
+        }
+    }
+
+    fn copy_entry(source: &str, dest: &str) -> config::CopyFileConfig {
+        config::CopyFileConfig {
+            source: source.to_string(),
+            dest: dest.to_string(),
+            cache: None,
+            sha256: None,
+            post_data: None,
+            symlink: None,
+            headers: None,
+            basic_auth: None,
+            os: None,
+        }
+    }
+
+    #[test]
+    fn test_fragment_export_ships_only_the_fragments_in_use() {
+        let (_tmp, ws) = create_test_workspace();
+        write_file(&ws, "build-own/app.mk", "app-build:\n\t@true\n");
+        write_file(&ws, "build/app.mk", "app-test:\n\t@true\n");
+        write_file(&ws, "build/gone.mk", "gone-build:\n\t@true\n");
+        let mut merged = layered_fragments_config();
+        merged.gits.retain(|g| g.name != "gone");
+
+        let files = prepare_fragment_export(&ws, &mut merged).expect("export");
+
+        // build/app.mk is shadowed and not included; build/gone.mk is for a
+        // git the release no longer has.
+        assert_eq!(files, vec![PathBuf::from("build-own/app.mk")]);
+        let names: Vec<_> = merged.gits.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, vec!["app"]);
+        let dests: Vec<_> = merged
+            .copy_files
+            .iter()
+            .flatten()
+            .map(|c| c.dest.as_str())
+            .collect();
+        assert_eq!(dests, vec!["build-own/app.mk", "extra.mk"]);
+    }
+
+    #[test]
+    fn test_fragment_export_keeps_a_shadowed_fragment_that_is_included() {
+        let (_tmp, ws) = create_test_workspace();
+        write_file(
+            &ws,
+            "build-own/app.mk",
+            "-include $(WORKSPACE)/build/app.mk\napp-clean:\n\t@true\n",
+        );
+        write_file(&ws, "build/app.mk", "app-test:\n\t@true\n");
+        let mut merged = layered_fragments_config();
+
+        let files = prepare_fragment_export(&ws, &mut merged).expect("export");
+
+        assert_eq!(
+            files,
+            vec![
+                PathBuf::from("build-own/app.mk"),
+                PathBuf::from("build/app.mk")
+            ]
+        );
+    }
+
+    #[test]
+    fn test_fragment_export_rejects_an_include_of_a_helper_it_would_miss() {
+        let (_tmp, ws) = create_test_workspace();
+        write_file(
+            &ws,
+            "build/app.mk",
+            "include build/helper.mk\napp-test:\n\t@true\n",
+        );
+        write_file(&ws, "build/helper.mk", "X := 1\n");
+        let mut merged = layered_fragments_config();
+        merged.build_folder = None;
+
+        let err = prepare_fragment_export(&ws, &mut merged).expect_err("helper");
+        assert!(err.contains("build/helper.mk"), "{}", err);
+    }
+
+    #[test]
+    fn test_fragment_export_with_marked_gits_names_the_folders_it_ships() {
+        let (_tmp, ws) = create_test_workspace();
+        write_file(&ws, "build-own/app.mk", "app-build:\n\t@true\n");
+        write_file(&ws, "build/app.mk", "app-test:\n\t@true\n");
+        write_file(&ws, "build/other.mk", "other-build:\n\t@true\n");
+        let mark = |name: &str| config::GitConfig {
+            fragments: Some(true),
+            ..fragment_git(name)
+        };
+        let mut merged = config::SdkConfig {
+            gits: vec![mark("build"), fragment_git("app"), mark("build-own")],
+            ..Default::default()
+        };
+
+        let files = prepare_fragment_export(&ws, &mut merged).expect("export");
+
+        // build-own is searched first and wins for app; other has no git.
+        assert_eq!(files, vec![PathBuf::from("build-own/app.mk")]);
+        let names: Vec<_> = merged.gits.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, vec!["app"]);
+        assert_eq!(merged.build_folder, Some(vec!["build-own".to_string()]));
+    }
+
+    #[test]
+    fn test_fragment_export_with_marked_gits_lists_the_winning_folder_last() {
+        let (_tmp, ws) = create_test_workspace();
+        write_file(&ws, "build-own/app.mk", "app-build:\n\t@true\n");
+        write_file(&ws, "build/app.mk", "app-test:\n\t@true\n");
+        write_file(&ws, "build/other.mk", "other-build:\n\t@true\n");
+        let mark = |name: &str| config::GitConfig {
+            fragments: Some(true),
+            ..fragment_git(name)
+        };
+        let mut merged = config::SdkConfig {
+            gits: vec![
+                mark("build"),
+                fragment_git("app"),
+                fragment_git("other"),
+                mark("build-own"),
+            ],
+            ..Default::default()
+        };
+
+        let files = prepare_fragment_export(&ws, &mut merged).expect("export");
+
+        assert_eq!(
+            files,
+            vec![
+                PathBuf::from("build-own/app.mk"),
+                PathBuf::from("build/other.mk")
+            ]
+        );
+        // The flattened build_folder: keeps the marked gits' priority: the
+        // later folder wins, so build-own must come after build.
+        assert_eq!(
+            merged.build_folder,
+            Some(vec!["build".to_string(), "build-own".to_string()])
+        );
+    }
 
     // Test helper function to create a temporary workspace
     fn create_test_workspace() -> (TempDir, PathBuf) {

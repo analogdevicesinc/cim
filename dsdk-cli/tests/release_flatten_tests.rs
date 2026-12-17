@@ -534,3 +534,128 @@ fn test_release_flatten_from_a_workspace_initd_on_a_flattened_source() {
     );
     assert!(out2.join(".cim.yml").is_file());
 }
+
+/// Commit everything in `dir` as a fresh git repository.
+fn git_repo(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    git(dir, &["init", "-q", "-b", "main"]);
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "-q", "--allow-empty", "-m", "init"]);
+}
+
+#[test]
+fn test_release_flatten_keeps_the_priority_of_layered_fragment_gits() {
+    // Each level marks its own fragment git; the derived one wins for app.
+    let root = tempfile::tempdir().expect("tempdir");
+    let src = root.path().join("manifests");
+    let base = r#"
+gits:
+  - name: build
+    url: https://example.com/build.git
+    commit: main
+    fragments: true
+  - name: app
+    url: https://example.com/app.git
+    commit: main
+  - name: lib
+    url: https://example.com/lib.git
+    commit: main
+"#;
+    let derived = r#"
+extends: base
+gits:
+  - name: build-own
+    url: https://example.com/build-own.git
+    commit: main
+    fragments: true
+"#;
+    write(&src.join("targets/base/sdk.yml"), base);
+    write(&src.join("targets/derived/sdk.yml"), derived);
+
+    let ws = root.path().join("ws");
+    write(&ws.join("sdk.yml"), derived);
+    write(&ws.join(".cim/target-overlays/base-sdk.yml"), base);
+    write(
+        &ws.join(".workspace"),
+        &format!(
+            "workspace_version: \"1\"\ncreated_at: \"0\"\nconfig_file: sdk.yml\n\
+             target: derived\ntarget_version: latest\nconfig_sha256: \"x\"\n\
+             mirror_path: /nonexistent\ncim_version: \"0\"\ncim_sha256: \"x\"\n\
+             cim_commit: \"x\"\nconfig_source_dir: \"{}\"\n",
+            src.display()
+        ),
+    );
+    write(&ws.join("build/app.mk"), "app-build:\n\t@echo base\n");
+    write(&ws.join("build/lib.mk"), "lib-build:\n\t@echo base\n");
+    write(&ws.join("build-own/app.mk"), "app-build:\n\t@echo own\n");
+    for name in ["build", "build-own", "app", "lib"] {
+        git_repo(&ws.join(name));
+    }
+
+    let out = root.path().join("release");
+    let result = cim_in(
+        root.path(),
+        &ws,
+        &["release", "--flatten", out.to_str().unwrap()],
+    );
+    assert!(
+        result.status.success(),
+        "release failed: {}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    // The fragment gits are gone; build_folder: lists the folders in use
+    // with the winning one last, and only the fragments in use ship.
+    let config = dsdk_cli::config::load_config(out.join("sdk.yml")).expect("loads");
+    let names: Vec<_> = config.gits.iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(names, vec!["app", "lib"]);
+    assert_eq!(
+        config.build_folder,
+        Some(vec!["build".to_string(), "build-own".to_string()])
+    );
+    assert!(out.join("build-own/app.mk").is_file());
+    assert!(out.join("build/lib.mk").is_file());
+    assert!(
+        !out.join("build/app.mk").exists(),
+        "shadowed fragment shipped"
+    );
+
+    // A workspace from the release finds the derived fragment for app even
+    // when a stale base fragment sits next to it.
+    let ws2 = root.path().join("ws2");
+    std::fs::copy(out.join("sdk.yml"), {
+        std::fs::create_dir_all(&ws2).unwrap();
+        ws2.join("sdk.yml")
+    })
+    .unwrap();
+    for rel in ["build-own/app.mk", "build/lib.mk"] {
+        write(
+            &ws2.join(rel),
+            &std::fs::read_to_string(out.join(rel)).unwrap(),
+        );
+    }
+    write(&ws2.join("build/app.mk"), "app-build:\n\t@echo stale\n");
+    write(
+        &ws2.join(".workspace"),
+        "workspace_version: \"1\"\ncreated_at: \"0\"\nconfig_file: sdk.yml\n\
+         target: derived\ntarget_version: latest\nconfig_sha256: \"x\"\n\
+         mirror_path: /nonexistent\ncim_version: \"0\"\ncim_sha256: \"x\"\n\
+         cim_commit: \"x\"\n",
+    );
+    let result = cim_in(root.path(), &ws2, &["makefile"]);
+    assert!(
+        result.status.success(),
+        "makefile failed: {}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let makefile = std::fs::read_to_string(ws2.join("Makefile")).expect("Makefile");
+    assert!(
+        makefile.contains("-include build-own/app.mk"),
+        "{}",
+        makefile
+    );
+    assert!(makefile.contains("-include build/lib.mk"), "{}", makefile);
+    assert!(!makefile.contains("-include build/app.mk"), "{}", makefile);
+}

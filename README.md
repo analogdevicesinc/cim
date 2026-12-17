@@ -794,6 +794,19 @@ cim release --tag v1.0.0 --flatten ../customer-manifests/targets/my-sdk \
     --deny ~/release-deny.txt
 ```
 
+The per-git build fragments (the gits marked `fragments: true`, or the
+`build_folder:` folders) are not shipped as the repositories that hold
+them: those hold the fragments of every repository of every level, also
+ones the release no longer has and ones a derived target's fragment
+replaced. The release has only the fragments in use (the one that wins
+for each repository, plus a shadowed one it `include`s), at the same
+paths and as `copy_files:` entries, and the fragment repositories are
+left out of `gits:`. With marked gits, the release's `build_folder:`
+lists the folders that hold them, the winning one last. It fails if a fragment includes another file from a
+fragment repository, since the release would not have it, and if a
+fragment in use is outside the workspace (an absolute `build_folder:`
+entry), since it cannot be shipped at the same path.
+
 The chain is read from the manifest source recorded in the workspace,
 or from `--source`. cim lists every place in the output that still
 mentions a name removed by an overlay, so you can review them. The list
