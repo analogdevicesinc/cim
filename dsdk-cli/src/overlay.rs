@@ -229,7 +229,8 @@ fn combine_with_own<T>(
         if result.iter().any(|existing| key_of(existing) == key) {
             return Err(format!(
                 "sdk.yml: cannot add {} '{}': already exists in the inherited base \
-                 content; use the overlay: key's modify: to change it instead",
+                 content; rename this one, or use the overlay: key's modify: to \
+                 change the base's instead",
                 kind, key
             ));
         }

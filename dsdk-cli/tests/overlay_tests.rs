@@ -119,6 +119,7 @@ fn test_merge_gits_own_entry_colliding_with_base_errors() {
     let err = merge_gits(base, own, None).unwrap_err();
     assert!(err.contains("middleware"));
     assert!(err.contains("already exists"));
+    assert!(err.contains("rename"));
 }
 
 #[test]
