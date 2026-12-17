@@ -160,7 +160,11 @@ lives inside it -- see `load_extends_owned_entries()` in
 
 `os-dependencies.yml`/`python-dependencies.yml` are per-level too, but
 simpler: never merged, just copied and processed independently at
-every level in the chain.
+every level in the chain. The only change to them is the `overlay:` keys
+`os_dependencies:`/`python_dependencies:` (`remove:`/`keep:` of package
+names, `dependency_overlay.rs`), which take packages out of the files of
+the levels below: `workspace::load_dependency_files()` does it for
+`cim install`.
 
 See `targets/overlay-example` (extends `targets/example`) in
 cim-manifests for a full worked example.

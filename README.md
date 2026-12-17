@@ -1644,6 +1644,28 @@ just copied and processed independently), so `cim install os-deps`/
 `cim install pip` install packages from every level found in the
 workspace.
 
+To leave out packages of the base's files, the derived target's
+`overlay:` takes `os_dependencies:` and `python_dependencies:` sections
+with `remove:` or `keep:`, like the other sections:
+
+```yaml
+overlay:
+  python_dependencies:
+    remove:
+      - pyadi-iio          # in the base's python-dependencies.yml
+  os_dependencies:
+    keep: [git, make]      # of the base's packages, only these
+```
+
+A package is named without its version, extras or marker (`bcrypt` for
+`bcrypt==5.0.0`; Python names are compared as pip does). It is dropped
+from every profile of every Python file, and every distro of every OS
+file, of the levels below the one that declares the overlay. The
+declaring level's own file is not changed, so a package can be removed
+from the base and listed again there. As elsewhere, a name the base
+doesn't have is an error, and `keep:` and `remove:` can't both be used in
+a section. `cim install` leaves the dropped packages out.
+
 `cim init` never flattens an `extends:` chain to disk — every level's
 original files are copied into the workspace verbatim so they stay
 independently recognizable and re-editable. The originally-requested

@@ -1601,7 +1601,7 @@ pub(crate) fn list_available_profiles(python_deps_path: &Path) {
 
 /// Shared options for installing Python packages into a workspace's (or
 /// the mirror's) virtual environment, grouped to keep
-/// `install_pip_from_workspace`/`install_python_packages_from_file` from
+/// `install_pip_from_workspace`/`install_python_packages` from
 /// each needing a long list of positional parameters.
 pub(crate) struct PipInstallOptions<'a> {
     pub(crate) force: bool,
@@ -1612,19 +1612,12 @@ pub(crate) struct PipInstallOptions<'a> {
     pub(crate) cert_validation: Option<&'a str>,
 }
 
-/// Install Python packages from python-dependencies.yml file
-pub(crate) fn install_python_packages_from_file(
-    python_deps_path: &Path,
+/// Install Python packages from a loaded python-dependencies.yml
+pub(crate) fn install_python_packages(
+    python_deps: config::PythonDependencies,
     workspace_path: &Path,
     opts: &PipInstallOptions,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let python_deps = match config::load_python_dependencies(python_deps_path) {
-        Ok(deps) => deps,
-        Err(e) => {
-            return Err(format!("Could not load {}: {}", python_deps_path.display(), e).into());
-        }
-    };
-
     let profile_names = resolve_profile_names(&python_deps, opts.profile_override);
     validate_profiles(&python_deps, &profile_names)?;
 
@@ -1819,8 +1812,9 @@ fn non_interactive_flag(command: &str) -> Option<&'static str> {
 /// every `extends:` ancestor that contributed one (`<target>-os-dependencies.yml`,
 /// copied in verbatim by `cim init`; see `workspace::discover_dependency_files`).
 ///
-/// These files are not merged/overlay-able -- each is installed from in
-/// full, independently. Running the underlying package manager command more
+/// These files are not merged -- each is installed independently, apart
+/// from the packages that an `overlay:` of a level above drops from it (see
+/// `dependency_overlay`). Running the underlying package manager command more
 /// than once (e.g. `brew install`/`apt install` for both the primary and an
 /// inherited file) is expected and harmless.
 ///
@@ -1830,17 +1824,27 @@ pub(crate) fn install_os_deps_from_workspace(
     skip_prompt: bool,
     no_sudo: bool,
 ) -> bool {
-    let files = dsdk_cli::workspace::discover_dependency_files(workspace_path, OS_DEPS_FILE);
+    let files = match dsdk_cli::workspace::load_dependency_files(workspace_path, OS_DEPS_FILE) {
+        Ok(files) => files,
+        Err(e) => {
+            messages::error(&e);
+            return true;
+        }
+    };
     if files.is_empty() {
         return false;
     }
 
-    for path in &files {
+    for (path, filtered) in &files {
         messages::status(&format!(
             "Installing OS dependencies from {}",
             path.display()
         ));
-        match config::load_os_dependencies(path) {
+        let loaded: Result<config::OsDependencies, String> = match filtered {
+            Some(value) => noyalib::from_value(value).map_err(|e| e.to_string()),
+            None => config::load_os_dependencies(path).map_err(|e| e.to_string()),
+        };
+        match loaded {
             Ok(os_deps) => install_prerequisites(&os_deps, skip_prompt, no_sudo),
             Err(e) => messages::error(&format!("Failed to load {}: {}", path.display(), e)),
         }
@@ -1860,17 +1864,22 @@ pub(crate) fn install_pip_from_workspace(
     workspace_path: &Path,
     opts: &PipInstallOptions,
 ) -> Result<bool, Box<dyn std::error::Error>> {
-    let files = dsdk_cli::workspace::discover_dependency_files(workspace_path, PYTHON_DEPS_FILE);
+    let files = dsdk_cli::workspace::load_dependency_files(workspace_path, PYTHON_DEPS_FILE)?;
     if files.is_empty() {
         return Ok(false);
     }
 
-    for path in &files {
+    for (path, filtered) in &files {
         messages::verbose(&format!(
             "Installing Python packages from {}",
             path.display()
         ));
-        install_python_packages_from_file(path, workspace_path, opts)?;
+        let python_deps: config::PythonDependencies = match filtered {
+            Some(value) => noyalib::from_value(value).map_err(|e| e.to_string()),
+            None => config::load_python_dependencies(path).map_err(|e| e.to_string()),
+        }
+        .map_err(|e| format!("Could not load {}: {}", path.display(), e))?;
+        install_python_packages(python_deps, workspace_path, opts)?;
     }
     Ok(true)
 }

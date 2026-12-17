@@ -10,6 +10,7 @@
 // limitations under the License.
 
 pub mod config;
+pub mod dependency_overlay;
 pub mod doc_manager;
 pub mod docker_manager;
 pub mod download;
