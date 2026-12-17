@@ -825,6 +825,37 @@ fn expand_inherit(
     Ok(result)
 }
 
+/// The gits that provide build fragments (see
+/// [`crate::config::build_fragment_gits`]) and are really in `gits`.
+fn fragment_gits_present(gits: &[GitConfig], build_folder: &Option<Vec<String>>) -> Vec<String> {
+    crate::config::build_fragment_gits(gits, build_folder)
+        .into_iter()
+        .filter(|name| gits.iter().any(|g| &g.name == name))
+        .collect()
+}
+
+/// A warning for a derived target that left no git providing build
+/// fragments in the merged result although the base had one, for example
+/// because `keep:` or `remove:` dropped it. The workspace then has no
+/// `<git>-<phase>` targets, and nothing else says why.
+pub fn dropped_fragment_git_warning(
+    base_fragment_gits: &[String],
+    merged_gits: &[GitConfig],
+    merged_build_folder: &Option<Vec<String>>,
+) -> Option<String> {
+    if base_fragment_gits.is_empty()
+        || !fragment_gits_present(merged_gits, merged_build_folder).is_empty()
+    {
+        return None;
+    }
+    Some(format!(
+        "the base's build fragments come from the git '{}', which the merged \
+         gits: no longer has (dropped with keep: or remove:?), so no <git>-<phase> \
+         targets are discovered; keep it or mark a git of your own 'fragments: true'",
+        base_fragment_gits.join("', '")
+    ))
+}
+
 /// Merge one phase target (`envsetup`/`build`/`test`/`clean`/`flash`/`help`,
 /// or a custom phase) across an `extends:` chain. A derived value replaces
 /// the base's as a
@@ -1146,6 +1177,7 @@ pub fn apply_overlay(
     overlay: &OverlayConfig,
 ) -> Result<SdkConfig, String> {
     strip_removed_install_refs(&mut base, &derived, overlay);
+    let base_fragment_gits = fragment_gits_present(&base.gits, &base.build_folder);
     let gits = merge_gits(base.gits, derived.gits, overlay.gits.as_ref())?;
     let toolchains = merge_toolchains(
         base.toolchains,
@@ -1175,13 +1207,20 @@ pub fn apply_overlay(
         }
     }
 
+    // A derived build_folder: replaces the base's as a whole. Layering
+    // fragments across levels is what gits marked `fragments: true` are for.
+    let build_folder = derived.build_folder.or(base.build_folder);
+    if let Some(warning) = dropped_fragment_git_warning(&base_fragment_gits, &gits, &build_folder) {
+        crate::messages::info(&format!("Warning: {}", warning));
+    }
+
     Ok(SdkConfig {
         gits,
         toolchains,
         copy_files,
         install,
         makefile_include: merge_makefile_include(base.makefile_include, derived.makefile_include)?,
-        build_folder: derived.build_folder.or(base.build_folder),
+        build_folder,
         envsetup: merge_envsetup(base.envsetup, derived.envsetup)?,
         test: merge_phase_target("test", base.test, derived.test)?,
         clean: merge_phase_target("clean", base.clean, derived.clean)?,
