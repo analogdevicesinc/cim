@@ -171,7 +171,8 @@ pub struct WorkspaceMarker {
     /// Source repository URL/path or local manifest directory.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub config_source_dir: Option<String>,
-    /// Manifest path relative to its source repository, when one was used.
+    /// Manifest path relative to its source repository, e.g.
+    /// 'targets/<name>/sdk.yml' or a --manifest-path override.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub manifest_path: Option<String>,
     /// Regex pattern used to filter repositories during init (--match option)
