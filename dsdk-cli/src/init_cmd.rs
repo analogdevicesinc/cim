@@ -3435,7 +3435,7 @@ gits:
         let (_temp_dir, root) = create_test_workspace();
         write_target(
             &root,
-            "platform-sdk",
+            "base-sdk",
             "gits:\n  \
              - name: zephyr\n    url: https://example.com/zephyr.git\n    commit: v4.4.0\n  \
              - name: mcuboot\n    url: https://example.com/mcuboot.git\n    commit: main\n",
@@ -3446,7 +3446,7 @@ gits:
             "drone-target",
             "gits:\n  \
              - name: drone-camera\n    url: https://example.com/camera.git\n    commit: main\n\
-             extends: platform-sdk\n",
+             extends: base-sdk\n",
             Some(
                 "gits:\n  \
                  remove:\n    - mcuboot\n  \
@@ -3486,7 +3486,7 @@ gits:
             .map(|f| f.dest_name.as_str())
             .collect();
         assert!(dest_names.contains(&"sdk.yml"));
-        assert!(dest_names.contains(&"platform-sdk-sdk.yml"));
+        assert!(dest_names.contains(&"base-sdk-sdk.yml"));
         assert_eq!(dest_names.len(), 2);
 
         let primary_subdir = resolution
@@ -3499,7 +3499,7 @@ gits:
         let ancestor_subdir = resolution
             .files_to_copy
             .iter()
-            .find(|f| f.dest_name == "platform-sdk-sdk.yml")
+            .find(|f| f.dest_name == "base-sdk-sdk.yml")
             .unwrap()
             .dest_subdir;
         assert_eq!(ancestor_subdir, Some(OVERLAYS_DIR));

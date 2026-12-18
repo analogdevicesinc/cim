@@ -3096,7 +3096,7 @@ copy_files:\n\
         // target's diff against the inherited base gits). One freeze pass
         // must update both sections in the same output file.
         let config_content = r#"
-extends: platform-sdk
+extends: base-sdk
 gits:
   - name: drone-camera
     url: https://example.com/camera.git
