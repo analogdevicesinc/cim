@@ -1413,11 +1413,10 @@ fn create_marker_and_get_skip_mirror(params: MarkerParams<'_>) -> Result<bool, (
         workspace_path: params.workspace_path,
         config_name: SDK_CONFIG_FILE,
         original_config_path: params.config_path,
-        manifest_path: if params.is_remote_git_source {
-            params.manifest_path
-        } else {
-            None
-        },
+        // Recorded for local sources too: a workspace initialized with
+        // --manifest-path (or from a custom layout) must remain resolvable
+        // from its marker, e.g. by 'cim utils sync-copy-files'.
+        manifest_path: params.manifest_path,
         mirror_path: params.mirror_path,
         original_identifier: Some(params.target),
         target_version: params.version,
@@ -2548,6 +2547,43 @@ mod tests {
             _cert_validation: None,
         };
         assert!(resolve_target_config_path(&config, &[], None).is_err());
+    }
+
+    #[test]
+    fn test_marker_records_manifest_path_for_local_sources() {
+        // A workspace init'ed from a local source (e.g. with
+        // --manifest-path) must remain resolvable from its marker: the
+        // manifest path is recorded just like it is for git sources.
+        let (_temp_dir, workspace_path) = create_test_workspace();
+        fs::create_dir_all(&workspace_path).unwrap();
+        let config_path = workspace_path.join(SDK_CONFIG_FILE);
+        fs::write(&config_path, "gits: []\n").unwrap();
+        let mirror_path = workspace_path.join("mirror");
+
+        let skip_mirror = create_marker_and_get_skip_mirror(MarkerParams {
+            workspace_path: &workspace_path,
+            config_path: &config_path,
+            manifest_path: Some(Path::new("sdk.yml")),
+            mirror_path: &mirror_path,
+            target: "example",
+            version: None,
+            is_remote_git_source: false,
+            resolved_source_path: None,
+            match_pattern: None,
+            include_group: None,
+            exclude_group: None,
+            no_mirror_flag: false,
+            user_config: None,
+        })
+        .expect("marker created");
+        assert!(!skip_mirror);
+
+        let marker_content =
+            fs::read_to_string(workspace_path.join(WORKSPACE_MARKER_FILE)).unwrap();
+        let marker: dsdk_cli::workspace::WorkspaceMarker =
+            noyalib::from_str(&marker_content).expect("marker parses");
+        assert_eq!(marker.manifest_path.as_deref(), Some("sdk.yml"));
+        assert_eq!(marker.target, "example");
     }
 
     #[test]
