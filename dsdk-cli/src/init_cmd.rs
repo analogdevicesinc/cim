@@ -2001,7 +2001,7 @@ pub(crate) fn filter_git_configs_by_group(
         return gits.to_vec();
     }
 
-    let fragment_gits = config::build_fragment_gits(build_folder);
+    let fragment_gits = config::build_fragment_gits(gits, build_folder);
 
     fn groups_of(git_cfg: &config::GitConfig) -> Vec<&str> {
         match &git_cfg.group {

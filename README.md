@@ -484,10 +484,14 @@ cim update [--match REGEX] [--include-group NAMES] [--exclude-group NAMES]
 Generate Makefile from sdk.yml (run from workspace). Emits standard
 `sdk-*` targets (`sdk-build`, `sdk-test`, `sdk-clean`, `sdk-flash`,
 `sdk-envsetup`, `sdk-help`) and a target per git repository. Per-git build
-fragment files (`<name>.mk`) are auto-discovered from the directory
-set by `build_folder` (default: `build/`), or, with a list, the last of
-its directories that has one (the later entry wins), and added as
-`-include` directives automatically.
+fragment files (`<name>.mk`) are auto-discovered and added as `-include`
+directives automatically. cim searches the checkouts of the gits marked
+`fragments: true` (see the `gits:` section), the most derived level's
+first, so with `extends:` a derived target's `<name>.mk` wins over the
+base's. With no marked git it searches the `build_folder` directories
+(default: `build/`). Both follow the same rule: the later entry wins. For
+each repository the last marked git, or the last `build_folder` entry,
+that has `<name>.mk` provides it.
 
 The generated Makefile sets `.DEFAULT_GOAL := all` ahead of the
 `-include` lines, so a bare `make` always runs `all` (`sdk-build`, plus
@@ -627,10 +631,10 @@ cim init -t my-sdk --exclude-group docs,optional
 `--exclude-group` can be combined; a repository must satisfy both to be
 included.
 
-The gits that provide the per-git `<build_folder>/<name>.mk` fragments
-(by default the git named `build`, i.e. the one checked out into
-`build_folder`; with a list, the git of every listed folder) are always
-kept, whatever group selection is used.
+The gits that provide the per-git `<name>.mk` fragments (the gits marked
+`fragments: true`, or else the git of every `build_folder` entry, by
+default the one named `build`) are always kept, whatever group selection
+is used.
 Without it the workspace would have no `<git>-<phase>` targets.
 `--match` still applies to it as to any other repository.
 
@@ -1235,6 +1239,13 @@ install:
 #             an install step's depends_on_gits, which links an install: step
 #             to the git(s) it needs -- see the install: section above.)
 # commit: can be a branch, tag, or specific commit hash.
+# fragments: true marks a build git: its checkout holds the per-git <name>.mk
+#             fragments that cim makefile auto-discovers. With extends:, every
+#             level marks its own build git (give it a name of its own, such
+#             as build-priv). They are searched last to first, so the most
+#             derived level's <name>.mk wins; one that includes the base's
+#             file as well adds to it instead of replacing it. When any git is
+#             marked, build_folder: is not used. overlay: gits: modify: can set it.
 # python-deps: path(s) to requirements.txt files for this repository's Python
 #             dependencies, relative to the git's own checkout directory.
 #             Accepts a single path or a list. cim install pip creates an
@@ -1456,7 +1467,9 @@ A derived target's `sdk.yml` carries two distinct kinds of content:
   `phases`) are plain whole-value overrides of the base's value; the phase
   targets can opt in to including the base's value with `${{ INHERIT }}`
   (see below). `makefile_include:` follows the same rule.
-  `build_folder:` is always replaced as a whole.
+  `build_folder:` is always replaced as a whole; to layer fragments
+  across levels, mark gits `fragments: true` (see
+  [Build fragments of a derived target](#build-fragments-of-a-derived-target)).
 - **`overlay:`** (a key on the same `sdk.yml`): `remove:`/`keep:`/`modify:`
   operations against content *inherited* from the base. There is no
   `add:` here — anything new goes directly in the sections above instead.
@@ -1643,7 +1656,7 @@ A derived target often needs other build steps than its base, in the
 base's `<git>.mk` fragments or in fragments of its own. Rather than
 forking the base's fragment repository onto a branch, keep only the
 fragments the target adds or changes in a small repository of its own,
-and list its folder after the base's:
+and mark it `fragments: true`:
 
 ```yaml
 extends: base-sdk
@@ -1651,15 +1664,20 @@ gits:
   - name: build-my-target          # holds only this target's fragments
     url: https://example.com/build-my-target.git
     commit: main
-build_folder:
-  - build                          # the base's fragment folder
-  - build-my-target                # listed last, so it wins
+    fragments: true
 ```
 
-The later entry wins: for each repository, the last folder that has a
-`<git>.mk` provides it. A derived `build_folder:` replaces the base's as
-a whole, so list the base's folder too; every other repository keeps the base's fragment, and the base's
-fragment repository keeps following its own branch. A fragment of the
+The base marks its own fragment repository the same way. The derived
+target's gits come after the base's in the merged `gits:`, and the later
+marked git wins, so for each repository the derived target's `<git>.mk`
+is used when it has one; every other repository keeps the base's
+fragment, and the base's fragment repository keeps following its own
+branch. If the base still uses `build_folder:` (or the default `build/`)
+instead of a marked git, mark that git from the derived target with
+`overlay: gits: modify:` and `fragments: true`: once any git is marked,
+`build_folder:` is not used, so the base's fragments would otherwise not
+be found. `build_folder:` itself has no `${{ INHERIT }}`: a derived value
+replaces the base's. A fragment of the
 derived target can replace the base's, or `include` it and add to it:
 
 ```makefile

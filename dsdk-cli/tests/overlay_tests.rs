@@ -152,6 +152,7 @@ fn test_merge_gits_overlay_modify_overrides_only_patched_fields() {
             documentation_dir: None,
             python_deps: None,
             group: None,
+            fragments: None,
         }],
     };
 
@@ -187,6 +188,7 @@ fn test_merge_gits_overlay_modify_can_target_own_new_entry() {
             documentation_dir: None,
             python_deps: None,
             group: None,
+            fragments: None,
         }],
     };
 
@@ -225,6 +227,7 @@ fn test_merge_gits_overlay_modify_missing_errors() {
             documentation_dir: None,
             python_deps: None,
             group: None,
+            fragments: None,
         }],
     };
 
@@ -1200,7 +1203,7 @@ fn test_load_config_accepts_build_folder_as_string_or_list() {
     let config = dsdk_cli::config::load_config(&path).expect("string form");
     assert_eq!(config.build_folder, Some(vec!["mk".to_string()]));
     assert_eq!(
-        dsdk_cli::config::fragment_folders(&config.build_folder),
+        dsdk_cli::config::fragment_folders(&config.gits, &config.build_folder),
         vec!["mk"]
     );
     std::fs::write(&path, "gits: []\nbuild_folder: [mk, own]\n").expect("write");
@@ -1211,7 +1214,7 @@ fn test_load_config_accepts_build_folder_as_string_or_list() {
     );
     // The later entry wins, so 'own' is searched first.
     assert_eq!(
-        dsdk_cli::config::fragment_folders(&config.build_folder),
+        dsdk_cli::config::fragment_folders(&config.gits, &config.build_folder),
         vec!["own", "mk"]
     );
 }
@@ -1409,6 +1412,7 @@ fn test_compute_owned_entries_across_all_sections() {
                 documentation_dir: None,
                 python_deps: None,
                 group: None,
+                fragments: None,
             }],
         }),
         toolchains: None,
