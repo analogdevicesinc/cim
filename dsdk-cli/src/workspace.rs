@@ -1796,7 +1796,7 @@ mod tests {
         let overlays_dir = workspace_path.join(OVERLAYS_DIR);
         fs::create_dir_all(&overlays_dir).unwrap();
         fs::write(
-            overlays_dir.join("platform-sdk-python-dependencies.yml"),
+            overlays_dir.join("base-sdk-python-dependencies.yml"),
             "profiles: {}\ndefault: docs\n",
         )
         .unwrap();
@@ -1804,7 +1804,7 @@ mod tests {
         let found = discover_dependency_files(&workspace_path, PYTHON_DEPS_FILE);
         assert_eq!(
             found,
-            vec![overlays_dir.join("platform-sdk-python-dependencies.yml")]
+            vec![overlays_dir.join("base-sdk-python-dependencies.yml")]
         );
     }
 

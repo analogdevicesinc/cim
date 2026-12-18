@@ -1033,21 +1033,21 @@ fn default_python_profile() -> String {
 ///
 /// **Shorthand** — a single string, optionally with an `@version` suffix:
 /// ```yaml
-/// extends: platform-sdk@v1.4.0
-/// extends: platform-sdk
+/// extends: base-sdk@v1.4.0
+/// extends: base-sdk
 /// ```
 ///
 /// **Structured** — an object form, needed when the base target lives in a
 /// different manifest source than the current target:
 /// ```yaml
 /// extends:
-///   target: platform-sdk
+///   target: base-sdk
 ///   version: v1.4.0
 ///   source: https://github.com/example/other-manifests
 /// ```
 #[derive(Debug, Serialize, Clone, PartialEq, Eq)]
 pub struct ExtendsConfig {
-    /// Name of the base target (e.g. "platform-sdk").
+    /// Name of the base target (e.g. "base-sdk").
     pub target: String,
     /// Explicit base version (branch or tag name) to resolve against.
     pub version: Option<String>,

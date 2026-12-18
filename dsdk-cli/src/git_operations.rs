@@ -482,7 +482,7 @@ pub fn get_latest_commit_for_branch_with_remote(
     branch_name: &str,
     preferred_remote: Option<&str>,
 ) -> Option<String> {
-    // Try preferred remote first (e.g. "mirror/platform-sdk")
+    // Try preferred remote first (e.g. "mirror/base-sdk")
     if let Some(remote) = preferred_remote {
         let remote_branch = format!("{}/{}", remote, branch_name);
         if let Ok(result) = git_command(&["rev-parse", &remote_branch], Some(repo_path)) {

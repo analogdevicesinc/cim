@@ -1419,12 +1419,12 @@ fn test_extends_shorthand_with_version() {
     let fixture = TestFixture::new();
     let config_path = fixture.path().join("sdk.yml");
 
-    let yaml_content = "gits: []\nextends: platform-sdk@v1.4.0\n";
+    let yaml_content = "gits: []\nextends: base-sdk@v1.4.0\n";
     std::fs::write(&config_path, yaml_content).expect("Failed to write config");
 
     let loaded = load_config(&config_path).expect("Should load config with shorthand extends");
     let extends = loaded.extends.expect("Should have extends section");
-    assert_eq!(extends.target, "platform-sdk");
+    assert_eq!(extends.target, "base-sdk");
     assert_eq!(extends.version.as_deref(), Some("v1.4.0"));
     assert!(extends.source.is_none());
 }
@@ -1434,12 +1434,12 @@ fn test_extends_shorthand_without_version() {
     let fixture = TestFixture::new();
     let config_path = fixture.path().join("sdk.yml");
 
-    let yaml_content = "gits: []\nextends: platform-sdk\n";
+    let yaml_content = "gits: []\nextends: base-sdk\n";
     std::fs::write(&config_path, yaml_content).expect("Failed to write config");
 
     let loaded = load_config(&config_path).expect("Should load config with bare shorthand extends");
     let extends = loaded.extends.expect("Should have extends section");
-    assert_eq!(extends.target, "platform-sdk");
+    assert_eq!(extends.target, "base-sdk");
     assert!(extends.version.is_none());
     assert!(extends.source.is_none());
 }
@@ -1451,7 +1451,7 @@ fn test_extends_structured_form() {
 
     let yaml_content = r#"gits: []
 extends:
-  target: platform-sdk
+  target: base-sdk
   version: v1.4.0
   source: https://github.com/example/other-manifests
 "#;
@@ -1459,7 +1459,7 @@ extends:
 
     let loaded = load_config(&config_path).expect("Should load config with structured extends");
     let extends = loaded.extends.expect("Should have extends section");
-    assert_eq!(extends.target, "platform-sdk");
+    assert_eq!(extends.target, "base-sdk");
     assert_eq!(extends.version.as_deref(), Some("v1.4.0"));
     assert_eq!(
         extends.source.as_deref(),
@@ -1472,13 +1472,13 @@ fn test_extends_structured_form_without_version() {
     let fixture = TestFixture::new();
     let config_path = fixture.path().join("sdk.yml");
 
-    let yaml_content = "gits: []\nextends:\n  target: platform-sdk\n";
+    let yaml_content = "gits: []\nextends:\n  target: base-sdk\n";
     std::fs::write(&config_path, yaml_content).expect("Failed to write config");
 
     let loaded =
         load_config(&config_path).expect("Should load config with minimal structured extends");
     let extends = loaded.extends.expect("Should have extends section");
-    assert_eq!(extends.target, "platform-sdk");
+    assert_eq!(extends.target, "base-sdk");
     assert!(extends.version.is_none());
     assert!(extends.source.is_none());
 }
