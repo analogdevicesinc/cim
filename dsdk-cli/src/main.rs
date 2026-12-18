@@ -187,6 +187,7 @@ fn main() {
             include,
             exclude,
             dry_run,
+            force,
             flatten,
             source,
             deny,
@@ -203,6 +204,7 @@ fn main() {
                 exclude,
                 *dry_run,
                 flatten.as_ref(),
+                *force,
             );
         }
         Commands::Config {

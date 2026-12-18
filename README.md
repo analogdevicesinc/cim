@@ -1838,7 +1838,7 @@ reading: a blank line between entries and a banner before each section,
 unless `no_dividers = true` is set under `[build]` in the user config (the
 same setting as for the generated Makefile). Files of entries removed with
 `overlay: remove:` are not copied. The output directory must be new or
-empty.
+empty; `--force` replaces it.
 
 The root `.cim.yml` lists the target next to its `sdk.yml`, so the output
 is a manifest source as it is: `cim init -t NAME -s DIR`, `cim list-targets

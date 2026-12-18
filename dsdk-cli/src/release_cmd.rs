@@ -36,9 +36,10 @@ fn validate_release_args(tag: Option<&str>, genconfig: bool, flatten: bool) -> R
     Ok(())
 }
 
-/// A flattened release goes into a new or empty directory. Checked before
-/// anything is printed or tagged, so a bad path costs nothing.
-fn check_flatten_output(output: &Path) -> Result<(), String> {
+/// A flattened release goes into a new or empty directory, unless `force`
+/// is given. Checked before anything is printed or tagged, so a bad path
+/// costs nothing.
+fn check_flatten_output(output: &Path, force: bool) -> Result<(), String> {
     if !output.exists() {
         return Ok(());
     }
@@ -46,9 +47,10 @@ fn check_flatten_output(output: &Path) -> Result<(), String> {
         .map_err(|e| format!("Cannot read {}: {}", output.display(), e))?
         .next()
         .is_some();
-    if non_empty {
+    if non_empty && !force {
         return Err(format!(
-            "Output directory is not empty: {}\n  Remove it or choose another with --flatten.",
+            "Output directory is not empty: {}\n  Remove it, choose another with --flatten, \
+             or use --force to replace it.",
             output.display()
         ));
     }
@@ -198,13 +200,24 @@ fn tag_exists_remotely(url: &str, tag_str: &str) -> Result<bool, String> {
         .map_err(|e| e.to_string())
 }
 
-fn apply_tag_to_repo(repo_path: &Path, name: &str, tag_str: &str, dry_run: bool) -> Result<(), ()> {
+fn apply_tag_to_repo(
+    repo_path: &Path,
+    name: &str,
+    tag_str: &str,
+    dry_run: bool,
+    force: bool,
+) -> Result<(), ()> {
     if dry_run {
         messages::info(&format!("Would tag {} with {}", name, tag_str));
         return Ok(());
     }
 
-    match git_operations::create_tag(repo_path, tag_str) {
+    let result = if force {
+        git_operations::create_tag_force(repo_path, tag_str)
+    } else {
+        git_operations::create_tag(repo_path, tag_str)
+    };
+    match result {
         Ok(result) if result.is_success() => {
             messages::success(&format!("Tagged {} with {}", name, tag_str));
             Ok(())
@@ -226,6 +239,7 @@ fn tag_repos(
     tag_str: &str,
     filter: &TagFilter,
     dry_run: bool,
+    force: bool,
 ) -> TagResults {
     if dry_run {
         messages::status(&format!("\nWould apply tag '{}' to repositories:", tag_str));
@@ -253,6 +267,12 @@ fn tag_repos(
         }
 
         match tag_exists_remotely(&git_cfg.url, tag_str) {
+            Ok(true) if force => {
+                messages::info(&format!(
+                    "Warning: Tag '{}' already exists in {}; re-applying it",
+                    tag_str, git_cfg.name
+                ));
+            }
             Ok(true) => {
                 messages::info(&format!(
                     "Warning: Tag '{}' already exists in {}",
@@ -272,7 +292,7 @@ fn tag_repos(
             }
         }
 
-        if apply_tag_to_repo(&repo_path, &git_cfg.name, tag_str, dry_run).is_ok() {
+        if apply_tag_to_repo(&repo_path, &git_cfg.name, tag_str, dry_run, force).is_ok() {
             results.tagged.push(git_cfg.name.clone());
         } else {
             results.failed.push(git_cfg.name.clone());
@@ -395,7 +415,8 @@ fn print_release_summary(
 /// Handle the release command
 /// Options for writing a release as a flattened, standalone target.
 pub(crate) struct FlattenRelease<'a> {
-    /// Directory to write the target to; must be new or empty.
+    /// Directory to write the target to; must be new or empty, unless
+    /// `force` replaces it.
     pub(crate) output: &'a Path,
     /// Manifest source to read the chain from, instead of the one recorded
     /// in the workspace marker.
@@ -411,6 +432,7 @@ pub(crate) fn handle_release_command(
     exclude_patterns: &[String],
     dry_run: bool,
     flatten: Option<&FlattenRelease<'_>>,
+    force: bool,
 ) {
     // Must be run from within a workspace
     let (workspace_path, config_path) = match require_workspace_config() {
@@ -426,7 +448,7 @@ pub(crate) fn handle_release_command(
     }
 
     if let Some(flatten) = flatten {
-        if let Err(e) = check_flatten_output(flatten.output) {
+        if let Err(e) = check_flatten_output(flatten.output, force) {
             messages::error(&e);
             return;
         }
@@ -460,7 +482,14 @@ pub(crate) fn handle_release_command(
     };
 
     let results = match tag {
-        Some(tag_str) => tag_repos(&sdk_config, &workspace_path, tag_str, &filter, dry_run),
+        Some(tag_str) => tag_repos(
+            &sdk_config,
+            &workspace_path,
+            tag_str,
+            &filter,
+            dry_run,
+            force,
+        ),
         None => TagResults::default(),
     };
 
@@ -485,7 +514,8 @@ pub(crate) fn handle_release_command(
             skipped_repos: &results.skipped,
             tagged_repos: &results.tagged,
         };
-        match write_flattened_release(&workspace_path, &config_path, flatten, &ctx, dry_run) {
+        match write_flattened_release(&workspace_path, &config_path, flatten, &ctx, dry_run, force)
+        {
             Ok(outcome) => flattened = Some(outcome),
             Err(e) => {
                 messages::error(&e);
@@ -513,6 +543,7 @@ fn write_flattened_release(
     flatten: &FlattenRelease<'_>,
     ctx: &FreezeContext<'_>,
     dry_run: bool,
+    force: bool,
 ) -> Result<FlattenOutcome, String> {
     let output = flatten.output;
     let deny = load_deny_patterns(flatten.deny_file)?;
@@ -614,8 +645,12 @@ fn write_flattened_release(
     }
 
     if output.exists() {
-        fs::remove_dir(output)
-            .map_err(|e| format!("Cannot replace {}: {}", output.display(), e))?;
+        let remove = if force {
+            fs::remove_dir_all
+        } else {
+            fs::remove_dir
+        };
+        remove(output).map_err(|e| format!("Cannot replace {}: {}", output.display(), e))?;
     }
     fs::rename(staging.keep(), output)
         .map_err(|e| format!("Cannot move the release to {}: {}", output.display(), e))?;

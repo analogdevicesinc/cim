@@ -787,6 +787,11 @@ pub fn create_tag(repo_path: &Path, tag_name: &str) -> Result<GitResult> {
     git_command(&["tag", tag_name], Some(repo_path))
 }
 
+/// Create tag with force flag, overwriting an existing one
+pub fn create_tag_force(repo_path: &Path, tag_name: &str) -> Result<GitResult> {
+    git_command(&["tag", "-f", tag_name], Some(repo_path))
+}
+
 /// List tags
 pub fn list_tags(repo_path: &Path, pattern: Option<&str>) -> Result<Vec<String>> {
     let mut args = vec!["tag", "-l"];
