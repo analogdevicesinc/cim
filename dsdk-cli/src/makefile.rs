@@ -494,12 +494,17 @@ fn emit_makefile_includes<T: config::SdkConfigCore>(
         .map(|mi| mi.exclude().to_vec())
         .unwrap_or_default();
 
-    // Auto-discover per-git makefile fragments: <build_folder>/<name>.mk
+    // Auto-discover per-git makefile fragments: <folder>/<name>.mk
+    if sdk_config.build_folder().is_some() && !config::fragment_gits(sdk_config.gits()).is_empty() {
+        messages::info(
+            "Warning: build_folder: is ignored: gits marked 'fragments: true' give the fragment folders",
+        );
+    }
     let git_mk_includes: Vec<String> = if let Some(ws) = workspace_path {
         discover_git_mk_files(
             ws,
             sdk_config.gits(),
-            &config::fragment_folders(sdk_config.build_folder()),
+            &config::fragment_folders(sdk_config.gits(), sdk_config.build_folder()),
             &exclude_names,
         )
     } else {
@@ -686,7 +691,7 @@ pub(crate) fn generate_makefile_content<T: config::SdkConfigCore>(
             discover_overlay_phase_targets(
                 ws,
                 sdk_config.gits(),
-                &config::fragment_folders(sdk_config.build_folder()),
+                &config::fragment_folders(sdk_config.gits(), sdk_config.build_folder()),
                 &exclude_names,
                 &phases,
             )
@@ -1110,6 +1115,40 @@ mod tests {
         );
         assert!(makefile.contains(".PHONY: all"));
         assert!(makefile.contains("all:"));
+    }
+
+    #[test]
+    fn test_marked_fragment_gits_replace_build_folder_and_the_last_wins() {
+        let tmp = tempfile::tempdir().unwrap();
+        for dir in ["build", "build-own", "ignored"] {
+            std::fs::create_dir_all(tmp.path().join(dir)).unwrap();
+        }
+        for file in [
+            "build/linux.mk",
+            "build/u-boot.mk",
+            "build-own/linux.mk",
+            "ignored/zephyr.mk",
+        ] {
+            std::fs::write(tmp.path().join(file), "").unwrap();
+        }
+        let git = |name: &str, marked: bool| config::GitConfig {
+            name: name.to_string(),
+            url: format!("https://example.com/{name}.git"),
+            commit: "main".to_string(),
+            fragments: marked.then_some(true),
+            ..Default::default()
+        };
+        let gits = vec![
+            git("build", true),
+            git("linux", false),
+            git("u-boot", false),
+            git("zephyr", false),
+            git("build-own", true),
+        ];
+        let folders = config::fragment_folders(&gits, &Some(vec!["ignored".to_string()]));
+        assert_eq!(folders, vec!["build-own", "build"]);
+        let found = discover_git_mk_files(tmp.path(), &gits, &folders, &[]);
+        assert_eq!(found, vec!["build-own/linux.mk", "build/u-boot.mk"]);
     }
 
     #[test]
@@ -3221,8 +3260,10 @@ mod tests {
     /// The search order of `build_folder: [build, build-own]`: the later
     /// folder, `build-own`, wins.
     fn layered_folders() -> Vec<String> {
-        let folders =
-            config::fragment_folders(&Some(vec!["build".to_string(), "build-own".to_string()]));
+        let folders = config::fragment_folders(
+            &[],
+            &Some(vec!["build".to_string(), "build-own".to_string()]),
+        );
         assert_eq!(folders, vec!["build-own", "build"]);
         folders
     }

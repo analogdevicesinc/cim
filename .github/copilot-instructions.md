@@ -85,11 +85,13 @@ Key functions in `dsdk-cli/src/`:
 - `makefile.rs` — `render_command_for_makefile()`: `${{ VAR }}` →
   `$(VAR)` for use in Makefile recipes and `-include` directives.
 - `makefile.rs` — `fragment_candidates()`/`fragment_files_in_use()`:
-  `build_folder:` is a list whose later entry wins: `fragment_folders()`
-  returns it reversed, as the search order, and the first folder there
-  with `<git>.mk` provides it (a derived `build_folder:` replaces the
-  base's; there is no `${{ INHERIT }}` for it); shadowed fragments it
-  `include`s are also scanned for `<git>-<phase>` targets.
+  `build_folder:` is a list whose later entry wins (like gits marked
+  `fragments: true`): `fragment_folders()` returns it reversed, as the
+  search order, and the first folder there with `<git>.mk` provides it
+  (a derived `build_folder:` replaces the base's; there is no
+  `${{ INHERIT }}` for it, layering across levels is done with
+  `fragments: true`); shadowed fragments it `include`s are also scanned
+  for `<git>-<phase>` targets.
 - `makefile.rs` — `resolve_build_folder_for_check()`: resolves a
   `build_folder` or similar path field for FS probing; handles
   relative, absolute, and `${{ WORKSPACE }}` forms.

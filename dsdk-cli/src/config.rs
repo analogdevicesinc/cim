@@ -397,7 +397,8 @@ pub const DEFAULT_BUILD_FOLDER: &str = "build";
 /// The fragment folders of a `build_folder:` value, as written in the
 /// manifest: the configured ones, or the default `build`. The order is
 /// lowest priority first, so a later folder's `<name>.mk` wins over an
-/// earlier one's (see [`fragment_folders`] for the search order).
+/// earlier one's, as with gits marked `fragments: true` (see
+/// [`fragment_folders`] for the search order).
 pub fn build_folders(build_folder: &Option<Vec<String>>) -> Vec<String> {
     match build_folder {
         Some(folders) if !folders.is_empty() => folders.clone(),
@@ -405,20 +406,45 @@ pub fn build_folders(build_folder: &Option<Vec<String>>) -> Vec<String> {
     }
 }
 
+/// Names of the gits marked `fragments: true`, in search order: the last
+/// marked git first. A derived target's own gits come after its base's in the
+/// merged list, so a derived target's fragments win over the base's.
+pub fn fragment_gits(gits: &[GitConfig]) -> Vec<String> {
+    gits.iter()
+        .rev()
+        .filter(|g| g.fragments == Some(true))
+        .map(|g| g.name.clone())
+        .collect()
+}
+
 /// The folders to search for per-git `<name>.mk` fragments, in search order:
-/// the one that wins first. That is the `build_folder:` list reversed, the
-/// last-listed folder first (see [`build_folders`]).
-pub fn fragment_folders(build_folder: &Option<Vec<String>>) -> Vec<String> {
-    let mut folders = build_folders(build_folder);
-    folders.reverse();
-    folders
+/// the one that wins first.
+///
+/// When any git is marked `fragments: true`, the checkouts of those gits are
+/// the folders (see [`fragment_gits`]) and `build_folder:` is not used.
+/// Otherwise `build_folder:` is used, the last-listed folder first (see
+/// [`build_folders`]). Either way the later entry in the manifest wins.
+pub fn fragment_folders(gits: &[GitConfig], build_folder: &Option<Vec<String>>) -> Vec<String> {
+    let marked = fragment_gits(gits);
+    if marked.is_empty() {
+        let mut folders = build_folders(build_folder);
+        folders.reverse();
+        folders
+    } else {
+        marked
+    }
 }
 
 /// Names of the gits whose checkouts hold the per-git `<name>.mk`
-/// fragments: the first workspace-relative component of each
-/// `build_folder` entry (default `build`). Folders outside the workspace
-/// have none. In search order (see [`fragment_folders`]).
-pub fn build_fragment_gits(build_folder: &Option<Vec<String>>) -> Vec<String> {
+/// fragments: the gits marked `fragments: true`, or else the first
+/// workspace-relative component of each `build_folder` entry (default
+/// `build`). Folders outside the workspace have none. In search order (see
+/// [`fragment_folders`]).
+pub fn build_fragment_gits(gits: &[GitConfig], build_folder: &Option<Vec<String>>) -> Vec<String> {
+    let marked = fragment_gits(gits);
+    if !marked.is_empty() {
+        return marked;
+    }
     let mut vars = std::collections::HashMap::new();
     vars.insert("WORKSPACE".to_string(), ".".to_string());
     let mut names: Vec<String> = Vec::new();
@@ -506,6 +532,13 @@ pub struct GitConfig {
     /// implicitly belongs to the "default" group.
     #[serde(default, deserialize_with = "deserialize_string_or_vec")]
     pub group: Option<Vec<String>>,
+    /// `true` marks this git as a build git: its checkout holds the per-git
+    /// `<name>.mk` fragments for `cim makefile` to auto-discover. With
+    /// `extends:`, each level marks its own build git and all of them are
+    /// searched, the most derived level's first. Replaces `build_folder:`
+    /// when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fragments: Option<bool>,
 }
 
 /// Configuration for installing a component/tool in the workspace.
@@ -1094,8 +1127,8 @@ pub struct SdkConfig {
     /// Workspace-relative directories in which per-git `<name>.mk` fragments
     /// are auto-discovered by `cim makefile`, as a single path or a list.
     /// With a list, the last directory that has `<name>.mk` provides it (the
-    /// later entry wins), so a derived target can list its own fragment
-    /// folder after the base's to override them.
+    /// later entry wins, as with gits marked `fragments: true`), so a derived
+    /// target can put its own fragments after the base's to override them.
     /// When absent the default location `build/` is used (see
     /// [`build_folders`]).
     #[serde(default, deserialize_with = "deserialize_string_or_vec")]
@@ -2242,12 +2275,43 @@ mod tests {
     #[test]
     fn test_build_fragment_gits() {
         let folders = |v: &[&str]| Some(v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(build_fragment_gits(&None), vec!["build"]);
-        assert_eq!(build_fragment_gits(&folders(&["./fw/mk"])), vec!["fw"]);
-        assert!(build_fragment_gits(&folders(&["/opt/mk"])).is_empty());
+        assert_eq!(build_fragment_gits(&[], &None), vec!["build"]);
+        assert_eq!(build_fragment_gits(&[], &folders(&["./fw/mk"])), vec!["fw"]);
+        assert!(build_fragment_gits(&[], &folders(&["/opt/mk"])).is_empty());
         assert_eq!(
-            build_fragment_gits(&folders(&["build", "own", "/opt/mk", "own/mk"])),
+            build_fragment_gits(&[], &folders(&["build", "own", "/opt/mk", "own/mk"])),
             vec!["own", "build"]
+        );
+        let marked = |name: &str| GitConfig {
+            name: name.to_string(),
+            fragments: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(
+            build_fragment_gits(&[marked("build"), marked("own")], &folders(&["x"])),
+            vec!["own", "build"]
+        );
+    }
+
+    #[test]
+    fn test_fragment_folders_later_entry_wins() {
+        let folders = |v: &[&str]| Some(v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(fragment_folders(&[], &None), vec!["build"]);
+        assert_eq!(fragment_folders(&[], &folders(&["mk"])), vec!["mk"]);
+        // build_folder: the last-listed folder is searched first.
+        assert_eq!(
+            fragment_folders(&[], &folders(&["build", "build-own"])),
+            vec!["build-own", "build"]
+        );
+        // Marked gits: the last marked git is searched first.
+        let marked = |name: &str| GitConfig {
+            name: name.to_string(),
+            fragments: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(
+            fragment_folders(&[marked("build"), marked("build-own")], &None),
+            vec!["build-own", "build"]
         );
     }
 

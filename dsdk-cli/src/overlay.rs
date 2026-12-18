@@ -77,6 +77,8 @@ pub struct GitPatch {
     pub python_deps: Option<Vec<String>>,
     #[serde(default, deserialize_with = "deserialize_string_or_vec")]
     pub group: Option<Vec<String>>,
+    #[serde(default)]
+    pub fragments: Option<bool>,
 }
 
 /// A patch applied to an existing `toolchains:` entry, identified by its
@@ -352,6 +354,9 @@ fn apply_git_patch(target: &mut GitConfig, patch: &GitPatch) {
     }
     if patch.group.is_some() {
         target.group = patch.group.clone();
+    }
+    if patch.fragments.is_some() {
+        target.fragments = patch.fragments;
     }
 }
 
