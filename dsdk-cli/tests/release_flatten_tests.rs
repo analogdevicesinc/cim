@@ -230,6 +230,14 @@ fn test_release_flatten_refuses_a_non_empty_output_dir() {
     assert!(output.contains("not empty"), "{}", output);
     assert!(!out.join("sdk.yml").exists());
     assert!(out.join("keep.txt").exists());
+
+    // --force replaces the directory.
+    let again = root.path().join("again");
+    std::fs::create_dir_all(&again).unwrap();
+    let forced = release_into(&again, &src, &out, &["--force"]);
+    assert!(forced.status.success());
+    assert!(out.join("sdk.yml").exists());
+    assert!(!out.join("keep.txt").exists());
 }
 
 #[test]

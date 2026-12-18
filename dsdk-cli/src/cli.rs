@@ -277,12 +277,20 @@ pub enum Commands {
         /// Show what would be done without changes
         #[arg(short = 'n', long)]
         dry_run: bool,
+        /// Overwrite an existing tag or output directory
+        ///
+        /// With --tag, re-apply the tag even if it already exists in the
+        /// repository or on its remote (git tag -f). With --flatten,
+        /// replace the output directory instead of requiring it to be new
+        /// or empty.
+        #[arg(short, long)]
+        force: bool,
         /// Write the release as a standalone target to DIR
         ///
         /// Merges the target's extends: chain, freezes every repository
         /// (like --genconfig, but also the inherited ones) and writes the
-        /// result as a target without extends:/overlay:. DIR must be new or
-        /// empty.
+        /// result as a target without extends:/overlay:. DIR must be new
+        /// or empty, unless --force replaces it.
         #[arg(short = 'F', long, value_name = "DIR")]
         flatten: Option<PathBuf>,
         /// Manifest source for --flatten
