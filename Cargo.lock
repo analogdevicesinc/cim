@@ -382,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "dsdk-cli"
-version = "1.2.8"
+version = "1.2.9"
 dependencies = [
  "anyhow",
  "arboard",
