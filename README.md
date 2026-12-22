@@ -1,23 +1,50 @@
 # Code in Motion
 
-Code in Motion, also known as `cim`, manages multi-repository SDK workspaces and makes it possible to bundle everything needed to setup, build and work with software projects of any size. With the concept of "manifests", it also allows to create dedicated manifest gits for all sorts of projects and purpose. A company can for example, put all their manifests at an internal only git, which allows them to have a single source and entrance point for all their SDKs and software projects. At the same time, they might have external facing manifests for customers and partners, which can be public or private.
+Code in Motion, also known as `cim`, manages multi-repository SDK workspaces
+and makes it possible to bundle everything needed to setup, build and work with
+software projects of any size. With the concept of "manifests," it also allows
+to create dedicated manifest gits for all sorts of projects and purpose. A
+company can for example, put all their manifests at an internal only git, which
+allows them to have a single source and entrance point for all their SDKs and
+software projects. At the same time, they might have external facing manifests
+for customers and partners, which can be public or private.
 
-Setting up and building an entire project takes just a handful of commands, typically around 5 lines in a shell. The tool standardizes build targets across projects (sdk-xyz commands), so teams don't need to learn different conventions for each software project. Still, advanced users can continue working with the underlying build systems directly if and when needed. The defaults just make the common case easy. `cim` minimizes duplication by letting you share toolchains, workspace components, and git mirrors across multiple projects. Since it is built as a CLI, it works with CI/CD systems like GitHub Actions out of the box. The goal is to deliver production-ready software projects either as standalone projects or in the form of SDKs, both that avoid the struggle with tooling.
+Setting up and building an entire project takes a handful of commands,
+typically around 5 lines in a shell. The tool standardizes build targets across
+projects (sdk-xyz commands), so teams don't need to learn different conventions
+for each software project. Still, advanced users can continue working with the
+underlying build systems directly if needed. The defaults make the common case
+easy. `cim` minimizes duplication by letting you share toolchains, workspace
+components, and git mirrors across your projects. Because `cim` ships as a
+command-line tool, it works with CI/CD systems like GitHub Actions out of the
+box. The goal is to deliver production-ready software projects either as
+standalone projects or in the form of SDKs, both that avoid the struggle with
+tooling.
 
-This `README.md` is the technical documentation for `cim`. For a more high level overview, the motivations and FAQ, please check the [https://analogdevicesinc.github.io/cim](https://analogdevicesinc.github.io/cim) website.
+This `README.md` is the technical documentation for `cim`. For a more high
+level overview, the motivations and FAQ, please check the
+[https://analogdevicesinc.github.io/cim](https://analogdevicesinc.github.io/cim)
+website.
 
-## What Problems Does This Solve?
+## What problems does this solve?
 
-- **Automated setup**: Replace manual README instructions and copy-paste command workflows with a single init command
-- **Repository synchronization**: Clone and update multiple git repos to exact commits specified in a manifest
-- **Toolchain management**: Download and extract cross-platform toolchains with OS/architecture filtering
-- **Reproducible builds**: Makes it possible to lock all dependencies to specific versions for consistent environments
-- **Offline operation**: Mirror repos and artifacts locally, to save bandwidth, disc space and setup time
-- **Workspace isolation**: Everything lives in the workspace folder except host OS dependencies and the shared mirror - no scattered files across your system. Deleting the workspace, deletes it all.
+- **Automated setup**: replace manual README instructions and copy-paste
+  command workflows with a single init command
+- **Repository synchronization**: clone and update git repos to exact commits
+  specified in a manifest
+- **Toolchain management**: download and extract cross-platform toolchains with
+  OS/architecture filtering
+- **Reproducible builds**: makes it possible to lock all dependencies to
+  specific versions for consistent environments
+- **Offline operation**: mirror repos and artifacts locally, to save bandwidth,
+  disc space, and setup time
+- **Workspace isolation**: everything lives in the workspace folder except host
+  OS dependencies and the shared mirror - no scattered files across your
+  system. Deleting the workspace deletes it all.
 
 ---
 
-## Table of Contents
+## Table of contents
 
 - [Installation](#installation)
 - [Quick Start](#quick-start)
@@ -31,16 +58,17 @@ This `README.md` is the technical documentation for `cim`. For a more high level
 ### Requirements
 
 **Required:**
-- git 2.0+
-- make
-- tar and unzip
-- python3 3.8+, venv and pip
-- curl or wget
+- `git` 2.0+
+- `make`
+- `tar` and `unzip`
+- `python3` 3.8+, `venv`, and `pip`
+- `curl` or `wget`
 
 On Ubuntu for example, you can install those dependencies with:
 
 ```bash
-sudo apt install -y git make tar unzip python3 python3-pip python3-venv curl wget
+sudo apt install -y git make tar unzip python3 python3-pip \
+    python3-venv curl wget
 ```
 
 **Optional:**
@@ -49,33 +77,49 @@ sudo apt install -y git make tar unzip python3 python3-pip python3-venv curl wge
 
 ### Install Script (Linux and macOS)
 
-The quickest way to install the latest release:
+The quickest way to install the current release:
 
 ```bash
 curl -fsSL https://analogdevicesinc.github.io/cim/install.sh | sh
 ```
 
-The script detects your OS and architecture (including musl systems such as Alpine), downloads the matching release, installs the `cim` binary, and tells you whether `~/.local/bin` is on your `PATH`.
+The script detects your OS and architecture (including musl systems such as
+Alpine), downloads the matching release, installs the `cim` binary, and reports
+whether `~/.local/bin` is on your `PATH`.
 
-It always installs the latest release, and takes no arguments — the environment variables below are the only way to configure it. To install some other version, download it from the [releases page](https://github.com/analogdevicesinc/cim/releases) as described under [Download Precompiled Binary](#download-precompiled-binary).
+It always installs the current release, and takes no arguments — the
+environment variables below are the only way to configure it. To install some
+other version, download it from the [releases
+page](https://github.com/analogdevicesinc/cim/releases) as described under
+[Download precompiled binary](#download-precompiled-binary).
 
 #### Upgrading
 
-Once `cim` is installed, upgrade it with the CLI itself — no need for the install script:
+Once `cim` is on your `PATH`, upgrade it with the tool itself — no need for the
+install script:
 
 ```bash
 cim utils update
 ```
 
-It resolves the `cim` on your `PATH`, compares it against the latest GitHub release, and reports `cim is already up to date` without downloading anything when there is nothing newer. Otherwise it replaces that binary in place, keeping the previous one alongside it as `cim.old` so a failed replacement can be rolled back. Self-update is unavailable on Windows; download a new release manually there.
+It resolves the `cim` on your `PATH`, compares it against the newest GitHub
+release, and reports `cim is already up to date` without downloading anything
+when there is nothing newer. Otherwise it replaces that binary in place,
+keeping the previous one alongside it as `cim.old` so you can roll back a
+failed replacement. Self-update is unavailable on Windows, so download a new
+release manually there.
 
-If your `cim` lives somewhere you cannot write, such as `/usr/local/bin` on a machine where you are not root, run the upgrade with `sudo` so the process replacing the binary has permission to that directory:
+If your `cim` lives somewhere you can't write, such as `/usr/local/bin` on a
+machine where you aren't root, run the upgrade with `sudo` so the process
+replacing the binary has permission to that directory:
 
 ```bash
 sudo cim utils update
 ```
 
-Re-running the install script also upgrades an existing install, and `CIM_FORCE=1` makes it reinstall even when the version already matches — useful for repairing a damaged binary:
+Re-running the install script also upgrades an existing install, and
+`CIM_FORCE=1` makes it reinstall even when the version already matches — useful
+for repairing a damaged binary:
 
 ```bash
 curl -fsSL https://analogdevicesinc.github.io/cim/install.sh | CIM_FORCE=1 sh
@@ -83,19 +127,31 @@ curl -fsSL https://analogdevicesinc.github.io/cim/install.sh | CIM_FORCE=1 sh
 
 #### System-wide install
 
-By default the binary lands in `~/.local/bin` (a per-user location). To install to a different directory, set `CIM_BIN_DIR`. For a system-wide install into `/usr/local/bin` — available to every user and usually already on `PATH` — run the pipe under `sudo` so the shell writing the file has permission to that directory:
+By default the binary lands in `~/.local/bin` (a per-user location). To install
+to a different directory, set `CIM_BIN_DIR`. For a system-wide install into
+`/usr/local/bin` — available to every user and usually already on `PATH` — run
+the pipe under `sudo` so the shell writing the file has permission to that
+directory:
 
 ```bash
-curl -fsSL https://analogdevicesinc.github.io/cim/install.sh | sudo CIM_BIN_DIR=/usr/local/bin sh
+curl -fsSL https://analogdevicesinc.github.io/cim/install.sh \
+  | sudo CIM_BIN_DIR=/usr/local/bin sh
 ```
 
-Note that `sudo` here elevates `sh` (the process that writes the binary), not `curl`. Keep `CIM_BIN_DIR=...` after `sudo` so the variable reaches the elevated shell.
+Note that `sudo` here elevates `sh` (the process that writes the binary), not
+`curl`. Keep `CIM_BIN_DIR=...` after `sudo` so the variable reaches the
+elevated shell.
 
-`CIM_BIN_DIR` takes precedence over the `PATH` lookup described above: set it and the script installs exactly there, regardless of where a `cim` may already exist. If that new copy ends up shadowed by another `cim` earlier in your `PATH`, the script warns you and names the file that will actually run.
+`CIM_BIN_DIR` takes precedence over the `PATH` lookup described earlier: set it
+and the script installs exactly there, regardless of where a `cim` may already
+exist. If that new copy ends up shadowed by another `cim` earlier in your
+`PATH`, the script warns you and names the file that actually runs.
 
-### Download Precompiled Binary
+### Download precompiled binary
 
-`cim` is distributed as a single binary (no installer needed). Download the [latest release](https://github.com/analogdevicesinc/cim/releases) for your platform from GitHub and place it in a directory on your PATH.
+`cim` ships as a single binary (no installer needed). Download the [newest
+release](https://github.com/analogdevicesinc/cim/releases) for your platform
+from GitHub and place it in a directory on your PATH.
 
 ```bash
 tar -xzf cim-*.tar.gz
@@ -108,7 +164,7 @@ sudo cp cim /usr/local/bin/
 # or to a PATH similar in Windows.
 ```
 
-### Build from Source
+### Build from source
 
 ```bash
 git clone https://github.com/analogdevicesinc/cim.git
@@ -130,13 +186,13 @@ Or copy to a directory in your PATH:
 cp target/release/cim ~/.local/bin/
 ```
 
-### Shell Completion
+### Shell completion
 
-`cim utils completion <SHELL>` prints a completion script for bash, zsh or
-PowerShell. The script is generated from the CLI itself, so it always matches
-the installed version, including after `cim utils update`. Run
-`cim utils completion` to list the supported shells, or
-`cim utils completion <SHELL> --help` for the setup steps below.
+`cim utils completion <SHELL>` prints a completion script for bash, zsh, or
+PowerShell. `cim` generates the script from its own command-line definition, so
+it always matches the installed version, including after `cim utils update`.
+Run `cim utils completion` to list the supported shells, or `cim utils
+completion <SHELL> --help` for the setup steps below.
 
 **bash** - add to `~/.bashrc`:
 
@@ -144,10 +200,10 @@ the installed version, including after `cim utils update`. Run
 eval "$(cim utils completion bash)"
 ```
 
-macOS ships bash 3.2; install a newer bash first: `brew install bash`.
+macOS ships bash 3.2. Install a newer bash first: `brew install bash`.
 
-**zsh** - add to `~/.zshrc`, after `compinit` has run (oh-my-zsh and most
-frameworks run it for you):
+**zsh** - add to `~/.zshrc`, after `compinit` has run (most zsh frameworks run
+it for you):
 
 ```zsh
 # Only needed if completion is not enabled yet
@@ -163,8 +219,8 @@ cim utils completion powershell | Out-String | Invoke-Expression
 ```
 
 **Upgrading from `completions/install.sh`** - earlier versions of this
-repository included a hand-written bash script that is no longer maintained.
-Remove any copy it installed, so it does not override the generated script:
+repository included a hand-written bash script that's no longer maintained.
+Remove any copy it installed, so it doesn't override the generated script:
 
 ```bash
 rm -f ~/.local/share/bash-completion/completions/cim
@@ -176,19 +232,26 @@ it added to `~/.bashrc`.
 
 ---
 
-## Quick Start
+## Quick start
 
-Manifests define SDK targets and are stored locally (e.g., `~/devel/cim-manifests`) or fetched from git repositories.
+Manifests define SDK targets. They live locally (for example,
+`~/devel/cim-manifests`) or come from git repositories.
 
-### List Available Targets
+### List available targets
 
-As of now we host a public manifest repository here [https://github.com/joabech/cim-manifests](https://github.com/joabech/cim-manifests) with a various open source and Analog Devices specific targets. This URL will likely move to a different location in the future. In the meantime, you are welcome to contribute to this repository with new targets and improvements to existing ones.
+A public manifest repository lives at
+[https://github.com/joabech/cim-manifests](https://github.com/joabech/cim-manifests)
+with a mix of open source and Analog Devices-specific targets. This URL may
+move to a different location in the future. In the meantime, you are welcome to
+contribute to this repository with new targets and improvements to existing
+ones.
 
 ```bash
 cim list-targets
 cim list-targets --source https://github.com/<path-to-a>/cim-manifests
 cim list-targets -t optee-qemu-v8  # show versions
-cim list-targets --source https://github.com/org/private-manifests --verbose  # diagnose auth issues
+# diagnose auth issues
+cim list-targets --source https://github.com/org/private-manifests --verbose
 ```
 
 ### Manifest source formats
@@ -196,47 +259,46 @@ cim list-targets --source https://github.com/org/private-manifests --verbose  # 
 `--source` (and `default_source` / `alternate_sources` in the config file)
 accepts any of the following:
 
-| Form | Example | How it is read |
+| Form | Example | How `cim` reads it |
 |------|---------|----------------|
 | HTTPS URL | `https://github.com/org/manifests.git` | cloned with git |
 | SCP-style SSH | `git@github.com:org/manifests.git`, `user@host:/srv/git/manifests.git`, `myalias:org/manifests` | cloned with git |
 | SSH URL | `ssh://git@host/org/manifests.git` | cloned with git |
 | `file://` URL | `file:///srv/git/manifests.git` | cloned with git |
 | Bare repository path | `/srv/git/manifests.git` | cloned with git |
-| Working-tree path | `~/devel/cim-manifests` | read in place; with `--version`, cloned with git into a temporary directory and checked out at that version (only committed content is used) |
+| Working-tree path | `~/devel/cim-manifests` | cim reads it in place. With `--version`, cim clones it with git into a temporary directory and checks it out at that version (it uses only committed content) |
 
-A source is SCP-style SSH, as in git, when it contains a `:` and no `/`
-comes before the first `:`. A string that names an existing local path
-is always read locally, and a single drive letter (`C:\`, `C:/`) is never
-taken as a host. A local path is treated as a bare repository when it
-contains `HEAD` and `objects/` but no `targets/` directory.
+A source is SCP-style SSH, as in git, when it contains a `:` and no `/` comes
+before the first `:`. A string that names an existing local path is always read
+locally, and a single drive letter (`C:\`, `C:/`) is never taken as a host. cim
+treats a local path as a bare repository when it contains `HEAD` and `objects/`
+but no `targets/` directory.
 
-For every git form, `--version` (`-v`) checks out the given branch or
-tag. The source and version are recorded in the workspace's `.workspace`
-file, and later commands that need the original target directory (for
-example `cim release` resolving relative `copy_files` sources) clone it
-again at that version. A working-tree path used without `--version` is
-recorded as its `targets/<name>` directory and read in place.
+For every git form, `--version` (`-v`) checks out the given branch or tag. cim
+records the source and version in the workspace's `.workspace` file, and later
+commands that need the original target directory (for example `cim release`
+resolving relative `copy_files` sources) clone it again at that version. When
+you use a working-tree path without `--version`, cim records it as its
+`targets/<name>` directory and reads it in place.
 
 ### Authentication for private repositories
 
-`cim` uses the host system's **git** binary for all git operations.
-For public repositories no credentials are needed. For private
-repositories — especially those behind GitHub Enterprise with SAML
-SSO — authentication is handled by git's own credential helpers.
+`cim` uses the host system's **git** binary for all git operations. For public
+repositories, cim needs no credentials. For private repositories — especially
+those behind GitHub Enterprise with SAML SSO — git's own credential helpers
+handle authentication.
 
-Since `cim` delegates to `git`, any credential method your system git
-supports (Git Credential Manager, SSH agent, credential helpers,
-keychains) works automatically.
+Since `cim` delegates to `git`, any credential method your system git supports
+(Git Credential Manager, SSH agent, credential helpers, keychains) works
+automatically.
 
-Add `--verbose` to any `cim` command to trace which git commands are
-executed.
+Add `--verbose` to any `cim` command to trace which git commands cim runs.
 
-#### Regular users: gh CLI (recommended for SAML SSO organizations)
+#### Regular users: `gh` command-line tool (recommended for SAML SSO organizations)
 
-`gh auth login` is the recommended setup for any private GitHub
-repository, and the only reliable method for organizations that
-enforce SAML SSO (such as enterprise GitHub organizations).
+`gh auth login` is the recommended setup for any private GitHub repository, and
+the only reliable method for organizations that enforce SAML SSO (such as
+enterprise GitHub organizations).
 
 ```bash
 # Install gh: https://cli.github.com
@@ -248,18 +310,18 @@ gh auth login
 gh auth login --hostname github.your-company.com
 ```
 
-On Linux, `gh auth login` adds `gh auth git-credential` as a
-credential helper to `~/.gitconfig`. On macOS it stores the OAuth
-token in the system Keychain instead.
+On Linux, `gh auth login` adds `gh auth git-credential` as a credential helper
+to `~/.gitconfig`. On macOS it stores the OAuth 2.0 token in the system
+Keychain instead.
 
-For SAML SSO organizations, after logging in you must also authorize
-your token for the org. Visit `https://github.com/settings/tokens`,
-find your token, and click **Configure SSO → Authorize**.
+For SAML SSO organizations, after logging in you must also grant your token
+access to the org. Visit `https://github.com/settings/tokens`, find your token,
+and click **Configure SSO** to grant access.
 
 #### SSH
 
-SSH keys bypass the HTTPS credential system entirely and work with
-all GitHub organizations without any SAML SSO setup:
+SSH keys bypass the HTTPS credential system entirely and work with all GitHub
+organizations without any SAML SSO setup:
 
 ```bash
 # Add your public key at https://github.com/settings/keys
@@ -268,40 +330,42 @@ all GitHub organizations without any SAML SSO setup:
     insteadOf = https://github.com/org/
 ```
 
-#### CI: GITHUB_TOKEN environment variable
+#### CI: `GITHUB_TOKEN` environment variable
 
-In headless CI environments, set a personal access token with `repo`
-scope. For SAML SSO organizations the token must be authorized for
-the org (visit `https://github.com/settings/tokens` → Configure
-SSO → Authorize).
+In headless CI environments, set a personal access token with `repo` scope. For
+SAML SSO organizations, grant the token access to the org (visit
+`https://github.com/settings/tokens`, then select `Configure SSO` and grant
+access).
 
 ```bash
 export GITHUB_TOKEN=ghp_...
 cim list-targets --source https://github.com/org/private-manifests
 ```
 
-On macOS CI runners, or any system whose `/etc/gitconfig` configures
-a credential helper that could prompt interactively, add:
+On macOS CI runners, or any system whose `/etc/gitconfig` configures a
+credential helper that could prompt interactively, add:
 
 ```bash
 export GIT_CONFIG_NOSYSTEM=1
 export GITHUB_TOKEN=ghp_...
 ```
 
-This bypasses the system-level credential helper and ensures
-`GITHUB_TOKEN` is used without any interactive prompts.
+This bypasses the system-level credential helper and ensures `cim` uses
+`GITHUB_TOKEN` without any interactive prompts.
 
-### Initialize a Workspace
+### Initialize a workspace
 
 ```bash
 cim init -t optee-qemu-v8
 ```
 
-Creates workspace at `$HOME/dsdk-optee-qemu-v8`. Use `-w` or `--workspace` to specify a different location.
+Creates workspace at `$HOME/dsdk-optee-qemu-v8`. Use `-w` or `--workspace` to
+specify a different location.
 
-By default CIM expects `targets/<target>/sdk.yml`. Projects that use `targets/`
-for something else, or have their own layout, can keep manifests anywhere by
-adding a `.cim.yml` at the repository root. It replaces the `targets/` lookup:
+By default `cim` expects `targets/<target>/sdk.yml`. Projects that use
+`targets/` for something else, or have their own layout, can keep manifests
+anywhere by adding a `.cim.yml` at the repository root. It replaces the
+`targets/` lookup:
 
 ```yaml
 # directory globs, like Cargo workspace members: every matched subdirectory
@@ -318,14 +382,14 @@ cim list-targets -s https://github.com/org/project.git
 cim init -t stm32f4 -s https://github.com/org/project.git
 ```
 
-`-M`/`--manifest-path` (relative to the repository root) overrides `.cim.yml`;
-`--target` then only names the workspace.
-Without either, CIM falls back to `targets/<target>/sdk.yml` (the same as
-`members: ["targets/*"]`). Duplicate target names are an error. Versions
-(`cim list-targets -t NAME`) are still branches/tags named `<name>-*`, and an
-`extends:` base is looked up the same way as any other target.
+`-M`/`--manifest-path` (relative to the repository root) overrides `.cim.yml`.
+`--target` then only names the workspace. Without either, `cim` falls back to
+`targets/<target>/sdk.yml` (the same as `members: ["targets/*"]`). Duplicate
+target names are an error. Versions (`cim list-targets -t NAME`) are still
+branches or tags named `<name>-*`, and `cim` looks up an `extends:` base the
+same way as any other target.
 
-### Build and Test
+### Build and test
 
 ```bash
 cd ~/dsdk-optee-qemu-v8
@@ -335,9 +399,9 @@ make sdk-build           # build
 make sdk-test            # test
 ```
 
-### One-Shot: Pick, Init, and Build
+### One-shot: pick, init, and build
 
-`cim bootstrap` combines the steps above into a single command: pick (or
+`cim bootstrap` combines the preceding steps into a single command: pick (or
 accept) a target and version, initialize the workspace, and run its build
 phases -- all in one go.
 
@@ -345,30 +409,38 @@ phases -- all in one go.
 cim bootstrap
 ```
 
-Without `--target`, it shows an interactive numbered list of every
-available target (and, after that, its versions) to choose from. See
-[bootstrap](#bootstrap) below for CI-friendly explicit flags,
-configuring which phases run, and a caveat about host OS dependencies.
+Without `--target`, it shows an interactive numbered list of every available
+target (and, after that, its versions) to choose from. See
+[bootstrap](#bootstrap) below for CI-friendly explicit flags, configuring which
+phases run, and a caveat about host OS dependencies.
 
 ---
 
-## Advanced Usage
+## Advanced usage
 
 ### Concepts
 
-**Workspace**: A directory with sdk.yml, os-dependencies.yml, python-dependencies.yml, cloned git repos, and a .workspace marker file. Workspaces are isolated.
+**Workspace**: a directory with sdk.yml, os-dependencies.yml,
+python-dependencies.yml, cloned git repos, and a .workspace marker file.
+Workspaces stay isolated.
 
-**Mirror**: Local cache at `$HOME/tmp/mirror` by default, for offline operation. Stores downloaded toolchains, files and repo mirrors. It is a machine-local cache, not part of any manifest, and is resolved with the following precedence (highest first): the `--mirror` flag, `mirror` under `[workspace]` in `~/.config/cim/config.toml`, then the built-in default. Possible to opt out of mirroring entirely with `--no-mirror`.
+**Mirror**: local cache at `$HOME/tmp/mirror` by default, for offline
+operation. Stores downloaded toolchains, files, and repo mirrors. It's a
+machine-local cache, not part of any manifest, and cim resolves it with the
+following precedence (highest first): the `--mirror` flag, `mirror` under
+`[workspace]` in `~/.config/cim/config.toml`, then the built-in default. You
+can opt out of mirroring entirely with `--no-mirror`.
 
-> **Mirror dependency warning**: Workspaces initialized from a mirror borrow git
-> objects from it via git alternates (`.git/objects/info/alternates`). This
+> [!WARNING]
+> **Mirror dependency warning**: workspaces initialized from a mirror borrow
+> git objects from it via git alternates (`.git/objects/info/alternates`). This
 > means the workspace git history depends on the mirror being present. Your
 > working tree files and any commits you have made locally are always safe, but
 > git operations that traverse history (`git log`, `git checkout <old-sha>`,
-> `git diff HEAD~N`) will fail if the mirror is removed.
+> `git diff HEAD~N`) fail if you remove the mirror.
 >
 > If the mirror is accidentally deleted, re-running `cim update` restores it
-> and the workspace recovers automatically — no data is lost.
+> and the workspace recovers automatically — with no data loss.
 >
 > If you really want to make a workspace fully self-contained and independent
 > of the mirror, run the following inside each git repository in the workspace:
@@ -380,11 +452,12 @@ configuring which phases run, and a caveat about host OS dependencies.
 > This copies all borrowed objects from the mirror into the workspace itself.
 > From that point the workspace no longer needs the mirror for git operations.
 
-**Target**: Predefined SDK configuration in a manifest repository under `targets/<name>/sdk.yml`.
+**Target**: predefined SDK configuration in a manifest repository under
+`targets/<name>/sdk.yml`.
 
-### Common Commands
+### Common commands
 
-#### list-targets
+#### `list-targets`
 
 Show available SDK targets from manifest repo.
 
@@ -392,7 +465,7 @@ Show available SDK targets from manifest repo.
 cim list-targets [--source URL|PATH] [--target NAME]
 ```
 
-#### init
+#### `init`
 
 Initialize workspace from target.
 
@@ -402,24 +475,23 @@ cim init --target NAME [--workspace PATH] [--version VERSION]
           [--install] [--full] [--symlink] [--no-mirror] [--mirror PATH]
 ```
 
-- `--install` (`-i`): Install toolchains and pip packages after init
-- `--full` (`-F`): Complete setup including OS dependencies (requires sudo)
-- `--symlink` (`-l`): Install to mirror with symlinks in workspace
-- `--match REGEX` (`-p`): Only clone repos matching pattern
-- `--include-group NAMES` (`-g`): Only clone repos belonging to these comma-separated group(s)
-- `--exclude-group NAMES` (`-G`): Skip repos belonging to these comma-separated group(s)
-- `--no-mirror` (`-N`): Disable mirroring for this workspace
-- `--mirror PATH` (`-m`): Override the mirror cache directory for this invocation (see [Mirror](#concepts))
+- `--install` (`-i`): install toolchains and pip packages after init
+- `--full` (`-F`): complete setup including OS dependencies (requires sudo)
+- `--symlink` (`-l`): install to mirror with symlinks in workspace
+- `--match REGEX` (`-p`): only clone repos matching pattern
+- `--include-group NAMES` (`-g`): only clone repos belonging to these comma-separated groups
+- `--exclude-group NAMES` (`-G`): skip repos belonging to these comma-separated groups
+- `--no-mirror` (`-N`): turn off mirroring for this workspace
+- `--mirror PATH` (`-m`): override the mirror cache directory for this invocation (see [Mirror](#concepts))
 
 Every option also has a short form (shown by `-h`), except `--verbose`.
 
-#### bootstrap
+#### `bootstrap`
 
 Pick (or accept) a target and version, initialize a workspace, and run its
-build phases -- all in one command. Delegates to the exact same
-underlying logic as `init` above, so every flag it accepts behaves
-identically; it just adds target/version selection before, and phase
-execution after.
+build phases -- all in one command. It delegates to the same underlying logic
+as `init`, so every flag it accepts behaves identically. It adds target and
+version selection before, and phase execution after.
 
 ```bash
 cim bootstrap [--target NAME] [--source URL|PATH] [--version VERSION]
@@ -428,16 +500,15 @@ cim bootstrap [--target NAME] [--source URL|PATH] [--version VERSION]
               [--yes] [--cert-validation MODE]
 ```
 
-- Omit `--target` to pick interactively from a numbered list of every
-  target found across configured manifest sources -- only shown when
-  running in a terminal. Without a terminal (e.g. CI), omitting
-  `--target` is an error: pass it explicitly instead.
-- Omit `--version` to pick interactively (same terminal-only rule), or
-  fall back to the target's default version.
-- Which phases run afterward (and whether `--force`/`--symlink` are
-  passed to the underlying init) are controlled by the `[bootstrap]`
-  table in `config.toml`, not by flags -- see
-  [Configuration File](#configuration-file):
+- Omit `--target` to pick interactively from a numbered list of every target
+  found across configured manifest sources -- only shown when running in a
+  terminal. Without a terminal (for example CI), omitting `--target` is an
+  error: pass it explicitly instead.
+- Omit `--version` to pick interactively (same terminal-only rule), or fall
+  back to the target's default version.
+- The `[bootstrap]` table in `config.toml` controls which phases run afterward
+  and whether `bootstrap` passes `--force`/`--symlink` to the underlying `init`
+  -- see [Configuration File](#configuration-file):
 
   ```toml
   [bootstrap]
@@ -449,73 +520,71 @@ cim bootstrap [--target NAME] [--source URL|PATH] [--version VERSION]
   ```
 
   Each phase name must be one sdk.yml declares (or one of the standard
-  `envsetup`/`build`/`clean`/`test`/`flash`/`help` phases) and runs as
-  `make sdk-<phase> -j<jobs>`, in order, stopping at the first failure. Set
-  `phases = []` to only create the workspace and run no phases.
-- `jobs` controls the `-j<N>` passed to each `make sdk-<phase>` call.
-  When omitted, it defaults to the number of logical CPUs on the machine
-  running `cim`, queried at runtime (never hardcoded at compile time).
+  `envsetup`/`build`/`clean`/`test`/`flash`/`help` phases) and runs as `make
+  sdk-<phase> -j<jobs>`, in order, stopping at the first failure. Set `phases =
+  []` to only create the workspace and run no phases.
+- `jobs` controls the `-j<N>` passed to each `make sdk-<phase>` call. When
+  omitted, it defaults to the number of logical CPUs on the machine running
+  `cim`, queried at runtime (never hardcoded at compile time).
 
-> **OS dependencies are not installed by `bootstrap`**: it always runs the
-> equivalent of `init --install`, never `--full`, so host OS packages from
+> [!NOTE]
+> **`bootstrap` doesn't install OS dependencies**: it always runs what
+> `init --install` runs, never `--full`, so host OS packages from
 > `os-dependencies.yml` are never installed automatically. If a target
 > needs system packages, run `cim install os-deps` (or a one-off `cim init
 > --full ...`) manually, once, before using `bootstrap` against that
 > target -- otherwise its build phases may fail for missing tools.
 
-#### update
+#### `update`
 
-Update git repos in workspace. By default, if the workspace was created
-with `--match`, only the matched repositories are updated.
+Update git repos in workspace. By default, if you created the workspace with
+`--match`, cim updates only the matched repositories.
 
 ```bash
 cim update [--match REGEX] [--include-group NAMES] [--exclude-group NAMES]
            [--all] [--no-mirror] [--mirror PATH]
 ```
 
-- `--all`: Update all repositories, ignoring any stored match filter
-  from init. Clears the stored filter so subsequent updates also cover
-  all repositories.
-- `--include-group NAMES` / `--exclude-group NAMES`: same group filtering
-  as `init` (see [Repository Groups](#repository-groups)).
+- `--all`: update all repositories, ignoring any stored match filter from init.
+  Clears the stored filter so later updates also cover all repositories.
+- `--include-group NAMES` / `--exclude-group NAMES`: same group filtering as
+  `init` (see [Repository Groups](#repository-groups)).
 
-#### makefile
+#### `makefile`
 
-Generate Makefile from sdk.yml (run from workspace). Emits standard
-`sdk-*` targets (`sdk-build`, `sdk-test`, `sdk-clean`, `sdk-flash`,
-`sdk-envsetup`, `sdk-help`) and a target per git repository. Per-git build
-fragment files (`<name>.mk`) are auto-discovered and added as `-include`
-directives automatically. cim searches the checkouts of the gits marked
-`fragments: true` (see the `gits:` section), the most derived level's
-first, so with `extends:` a derived target's `<name>.mk` wins over the
-base's. With no marked git it searches the `build_folder` directories
-(default: `build/`). Both follow the same rule: the later entry wins. For
-each repository the last marked git, or the last `build_folder` entry,
-that has `<name>.mk` provides it.
+Generate Makefile from sdk.yml (run from workspace). Emits standard `sdk-*`
+targets (`sdk-build`, `sdk-test`, `sdk-clean`, `sdk-flash`, `sdk-envsetup`,
+`sdk-help`) and a target per git repository. Per-git build fragment files
+(`<name>.mk`) are auto-discovered and added as `-include` directives
+automatically. cim searches the checkouts of the gits marked `fragments: true`
+(see the `gits:` section), the most derived level's first, so with `extends:` a
+derived target's `<name>.mk` wins over the base's. With no marked git it
+searches the `build_folder` directories (default: `build/`). Both follow the
+same rule: the later entry wins. For each repository the last marked git, or
+the last `build_folder` entry, that has `<name>.mk` provides it.
 
-The generated Makefile sets `.DEFAULT_GOAL := all` ahead of the
-`-include` lines, so a bare `make` always runs `all` (`sdk-build`, plus
-`sdk-test` when test work exists) rather than whichever target happens to
-come first in an included fragment.
+The generated Makefile sets `.DEFAULT_GOAL := all` ahead of the `-include`
+lines, so a bare `make` always runs `all` (`sdk-build`, plus `sdk-test` when
+test work exists) rather than whichever target happens to come first in an
+included fragment.
 
 ```bash
 cim makefile [--no-dividers] [--include-group NAMES] [--exclude-group NAMES]
 ```
 
-- `--include-group NAMES` / `--exclude-group NAMES`: same group filtering
-  as `init` (see [Repository Groups](#repository-groups)). If neither is
-  passed, the group filter stored in the workspace by `cim init`/`cim
-  update` is reused, so the generated Makefile's git targets and
-  `install-all` step stay consistent with whichever repositories are
-  actually present in the workspace. `install:` steps whose
-  `depends_on_gits` names a git excluded this way are pruned from the
-  Makefile — see `depends_on_gits` in the `install:` section below.
-  Likewise, `install:` steps whose `os` doesn't match the host are left
-  out.
+- `--include-group NAMES` / `--exclude-group NAMES`: same group filtering as
+  `init` (see [Repository Groups](#repository-groups)). If you pass neither
+  flag, cim reuses the group filter stored in the workspace by `cim init`/`cim
+  update`, so the generated Makefile's git targets and `install-all` step stay
+  consistent with whichever repositories are actually present in the workspace.
+  cim prunes `install:` steps whose `depends_on_gits` names a git excluded this
+  way from the Makefile — see `depends_on_gits` in the `install:` section
+  below. Likewise, cim leaves out `install:` steps whose `os` doesn't match the
+  host.
 
-To suppress auto-discovered per-git `build/<name>.mk` fragments for
-specific repositories, add an `exclude` list to the `makefile_include`
-key in `sdk.yml` for that target:
+To suppress auto-discovered per-git `build/<name>.mk` fragments for specific
+repositories, add an `exclude` list to the `makefile_include` key in `sdk.yml`
+for that target:
 
 ```yaml
 # sdk.yml — suppress build/qemu.mk and build/trusted-services.mk
@@ -527,13 +596,12 @@ makefile_include:
     - trusted-services
 ```
 
-The `files` key lists explicit `-include` directives to emit verbatim;
-`exclude` names the repositories whose auto-discovered fragments are
-omitted.  Both keys are optional.  The legacy bare-list form
-(`makefile_include: [include extra.mk]`) remains supported and implies
-no exclusions.
+The `files` key lists explicit `-include` directives to emit verbatim.
+`exclude` names the repositories whose auto-discovered fragments cim omits.
+Both keys are optional. The legacy bare-list form (`makefile_include: [include
+extra.mk]`) remains supported and implies no exclusions.
 
-#### Custom Phases
+#### Custom phases
 
 By default, `cim` generates six standard `sdk-*` targets: `sdk-envsetup`,
 `sdk-build`, `sdk-test`, `sdk-clean`, `sdk-flash`, and `sdk-help`. Unlike the
@@ -541,8 +609,8 @@ others, `sdk-help` is always generated even without any configuration: it
 prints the available `sdk-<phase>`/`install-<name>` targets by default. Add a
 custom `help:` target (same form as `build:`/`clean:`/etc.) to override that
 default body, or a `<repo>-help` target in a `build/<name>.mk` fragment to add
-it as a dependency alongside the default listing. You can extend the phase
-list further with custom phases by adding a `phases:` key to `sdk.yml`:
+it as a dependency alongside the default listing. You can extend the phase list
+further with custom phases by adding a `phases:` key to `sdk.yml`:
 
 ```yaml
 phases:
@@ -551,13 +619,12 @@ phases:
   - docs
 ```
 
-This generates `sdk-deploy`, `sdk-lint`, and `sdk-docs` targets in addition to the
-standard six. A custom phase can be implemented in two ways, which can be
-combined.
+This generates `sdk-deploy`, `sdk-lint`, and `sdk-docs` targets alongside the
+standard six. You can write a custom phase in two ways and combine them.
 
 **Top-level target in `sdk.yml`.** Define a key named after the phase, in the
-same form as `build:`/`clean:`/etc. (a command list, a multi-line string, or
-an object with `commands` and `depends_on`):
+same form as `build:`/`clean:`/etc. (a command list, a multi-line string, or an
+object with `commands` and `depends_on`):
 
 ```yaml
 phases:
@@ -569,16 +636,15 @@ prune:
 ```
 
 The commands become the recipe of `sdk-prune`. With `extends:`, a derived
-target inherits the base's custom phase targets and replaces one by defining
-a key of the same name, or extends it with `${{ INHERIT }}` as for the
-standard phase targets (see
-[Following base changes on purpose](#following-base-changes-on-purpose-pinning-the-base)).
-Keys that are not a valid target are ignored, so make
-sure the phase is listed under `phases:` and the key is spelled the same.
+target inherits the base's custom phase targets and replaces one by defining a
+key of the same name, or extends it with `${{ INHERIT }}` as for the standard
+phase targets (see [Following base changes on
+purpose](#following-base-changes-on-purpose-pinning-the-base)). cim ignores
+keys that aren't a valid target, so make sure the phase appears under `phases:`
+and you spell the key the same.
 
 **Per-repository `.mk` fragments.** Add them to your `build_folder` (default:
-`build/`). For example, add `build/myrepo.mk`
-with targets like:
+`build/`). For example, add `build/myrepo.mk` with targets like:
 
 ```makefile
 myrepo-deploy:
@@ -590,20 +656,21 @@ myrepo-lint:
 	# linting commands here
 ```
 
-The Makefile auto-discovers these as `sdk-deploy` and `sdk-lint` overlay targets.
-Custom phases are useful for workflows like deployment, linting, documentation
-generation, or other domain-specific build operations.
+The Makefile auto-discovers these as `sdk-deploy` and `sdk-lint` overlay
+targets. Custom phases are useful for workflows like deployment, linting,
+documentation generation, or other domain-specific build operations.
 
 #### foreach
 
 Run command in each repo.
 
 ```bash
-cim foreach "COMMAND" [--match REGEX] [--include-group NAMES] [--exclude-group NAMES]
+cim foreach "COMMAND" [--match REGEX] [--include-group NAMES] \
+    [--exclude-group NAMES]
 # Example: cim foreach "git status"
 ```
 
-#### Repository Groups
+#### Repository groups
 
 Each entry in `gits:` can declare one or more `group:` names:
 
@@ -615,35 +682,33 @@ gits:
     group: docs   # or a list: group: [docs, optional]
 ```
 
-A repository with no `group:` set implicitly belongs to the `default`
-group. `--include-group`/`--exclude-group` (accepted by `init`, `update`,
-`foreach`, `makefile`, and `install pip`) take comma-separated group
-names and filter which repositories are cloned, updated, targeted,
-included in the generated Makefile, or have their per-repo Python deps
-installed:
+A repository with no `group:` set implicitly belongs to the `default` group.
+`--include-group`/`--exclude-group` (accepted by `init`, `update`, `foreach`,
+`makefile`, and `install pip`) take comma-separated group names and filter
+which repositories cim clones, updates, targets, includes in the generated
+Makefile, or installs per-repo Python deps for:
 
 ```bash
 cim init -t my-sdk --include-group docs
 cim init -t my-sdk --exclude-group docs,optional
 ```
 
-`--match` (regex on repository name) and `--include-group`/
-`--exclude-group` can be combined; a repository must satisfy both to be
-included.
+`--match` (regular expression on repository name) and `--include-group`/
+`--exclude-group` work together: a repository must meet both filters to
+qualify.
 
 The gits that provide the per-git `<name>.mk` fragments (the gits marked
-`fragments: true`, or else the git of every `build_folder` entry, by
-default the one named `build`) are always kept, whatever group selection
-is used.
-Without it the workspace would have no `<git>-<phase>` targets.
-`--match` still applies to it as to any other repository.
+`fragments: true`, or else the git of every `build_folder` entry, by default
+the one named `build`) are always kept, whatever group selection you use.
+Without it the workspace would have no `<git>-<phase>` targets. `--match` still
+applies to it as it does to any other repository.
 
-If a git excluded by group/pattern filtering (or removed by an overlay's
-`gits: remove:`) is named in an `install:` step's `depends_on_gits`, that
-install step is dropped from the generated Makefile too — see
-`depends_on_gits` in the `install:` section below.
+If a git excluded by group or pattern filtering (or removed by an overlay's
+`gits: remove:`) appears in an `install:` step's `depends_on_gits`, cim drops
+that install step from the generated Makefile too — see `depends_on_gits` in
+the `install:` section below.
 
-#### add
+#### `add`
 
 Add git repo to workspace config.
 
@@ -651,7 +716,7 @@ Add git repo to workspace config.
 cim add --name NAME --url URL --commit COMMIT
 ```
 
-#### install
+#### `install`
 
 **os-deps** - Install system packages from os-dependencies.yml
 
@@ -670,36 +735,35 @@ cim install pip [--profile PROFILE] [--symlink] [--force]
 This installs from two sources:
 
 - **Per-git deps** declared via `python-deps:` on `gits:` entries in `sdk.yml`,
-  each installed into an isolated venv at `.cim/<git>/.venv`. `--include-group`/
-  `--exclude-group` filter which repositories' deps are installed here (see
-  [Repository Groups](#repository-groups)); if neither is passed, the group
-  filter stored in the workspace by `cim init`/`cim update` is reused, so this
-  never reaches into a checkout that was deliberately excluded and doesn't
-  exist.
+  each installed into an isolated venv at `.cim/<git>/.venv`.
+  `--include-group`/ `--exclude-group` filter which repositories' deps cim
+  installs here (see [Repository Groups](#repository-groups)). If you pass
+  neither, cim reuses the group filter stored in the workspace by `cim
+  init`/`cim update`, so this never reaches into a checkout that you
+  deliberately excluded and doesn't exist.
 - **Shared workspace deps** from `python-dependencies.yml` profiles, installed
-  into `<workspace>/.venv` (selected with `--profile`). Group filtering does
-  not apply here — these are workspace-wide, not per-repo.
+  into `<workspace>/.venv` (selected with `--profile`). Group filtering doesn't
+  apply here — these are workspace-wide, not per-repo.
 
-If [`uv`](https://docs.astral.sh/uv/) is on `PATH` it is used as a faster
-backend; otherwise cim falls back to `python3 -m venv` and `pip`. The resulting
+If [`uv`](https://docs.astral.sh/uv/) is on `PATH`, cim uses it as a faster
+backend. Otherwise cim falls back to `python3 -m venv` and `pip`. The resulting
 environments are standard venvs either way.
 
-When using the `uv` backend, cim always passes `--refresh` to `uv pip
-install`, telling uv to ignore its cached package metadata and re-verify
-against the package index rather than trusting the cache. This works around a
-`uv` caching quirk: uv tracks "is this package already satisfied" by the
-underlying interpreter's identity rather than by the specific venv directory,
-so two venvs seeded from the same system Python — the common case for cim's
-mirror + `--symlink` setup — can make uv report a package as already
-installed in a venv it was never actually installed into. `--refresh` avoids
-that at the cost of a bit of extra network/index-lookup time on every
-`cim install pip`.
+When using the `uv` backend, cim always passes `--refresh` to `uv pip install`,
+telling uv to ignore its cached package metadata and re-verify against the
+package index rather than trusting the cache. This works around a `uv` caching
+quirk: uv tracks "is this package already satisfied" by the underlying
+interpreter's identity rather than by the specific venv directory, so two venvs
+seeded from the same system Python — the common case for cim's mirror +
+`--symlink` setup — can make uv report a package as already installed in a venv
+where cim never installed it. `--refresh` avoids that at the cost of a bit of
+extra network/index-lookup time on every `cim install pip`.
 
-With `--symlink`, the workspace venv actually lives in the shared mirror
-(`<mirror>/.venv`) and is symlinked into every workspace that uses it. If that
-shared venv breaks (e.g. its interpreter path became stale after a system
-Python upgrade), don't `--force` it from one workspace — that only reinstalls
-that workspace's own packages and silently drops whatever any other
+With `--symlink`, the workspace venv lives in the shared mirror
+(`<mirror>/.venv`) and cim symlinks it into every workspace that uses it. If
+that shared venv breaks (for example, its interpreter path became stale after a
+system Python upgrade), don't `--force` it from one workspace — that only
+reinstalls that workspace's own packages and silently drops whatever any other
 workspace sharing the mirror needed. Use `--repair` instead:
 
 ```bash
@@ -708,36 +772,36 @@ cim install pip --repair
 
 `--repair` only ever targets the shared mirror venv (`<mirror>/.venv`), not
 per-git venvs, and always operates against whichever mirror the current
-workspace resolves to. It proceeds in up to three steps, stopping as soon as
-one succeeds:
+workspace resolves to. It proceeds in up to three steps, stopping once one
+succeeds:
 
-1. **Health check.** The venv is considered healthy if its directory and
+1. **Health check.** The venv passes the health check if its directory and
    interpreter file (`bin/python3`, or `Scripts\python.exe` on Windows) exist
    *and* that interpreter actually runs (`python3 -c "import sys"` exits
    successfully). If so, `--repair` reports it as already healthy and exits
    without changing anything:
 
    ```text
-   ✓ Shared virtual environment at /home/user/tmp/mirror/.venv is already healthy.
+   ✓ Shared virtual environment at /home/user/tmp/mirror/.venv already healthy.
    ```
 
-2. **Non-destructive in-place repair.** If the health check fails, cim
-   assumes the most common cause: the venv's interpreter is a symlink into
-   whatever Python installation created it, and that installation was later
-   upgraded, moved, or removed, leaving a dangling symlink even though
-   `pyvenv.cfg` and `site-packages` are otherwise intact. cim re-resolves the
-   current system Python, repoints the venv's interpreter symlink at it,
-   rewrites the `home = ` line in `pyvenv.cfg` to match, and re-runs
-   `python -m ensurepip --upgrade` to restore `pip` itself. No third-party
-   package already installed in the venv is touched. If the venv passes the
-   health check afterward, `--repair` reports success and stops here.
+2. **Non-destructive in-place repair.** If the health check fails, cim assumes
+   the most common cause: the venv's interpreter is a symlink into whatever
+   Python installation created it, and that installation was later upgraded,
+   moved, or removed, leaving a dangling symlink even though `pyvenv.cfg` and
+   `site-packages` are otherwise intact. cim re-resolves the current system
+   Python, repoints the venv's interpreter symlink at it, rewrites the `home =
+   ` line in `pyvenv.cfg` to match, and re-runs `python -m ensurepip --upgrade`
+   to restore `pip` itself. cim doesn't change any third-party package already
+   installed in the venv. If the venv passes the health check afterward,
+   `--repair` reports success and stops here.
 3. **Full rebuild (last resort).** If in-place repair doesn't fix it, cim
-   deletes the shared venv and recreates it from scratch, reinstalling only
-   the invoking workspace's own `python-dependencies.yml` profile(s). Any
-   other workspace sharing the same mirror keeps working off the old
-   (now-gone) venv path until it also runs its own `cim install pip`.
+   deletes the shared venv and recreates it from scratch, reinstalling only the
+   invoking workspace's own `python-dependencies.yml` profiles. Any other
+   workspace sharing the same mirror keeps working off the old (now-gone) venv
+   path until it also runs its own `cim install pip`.
 
-`--repair` can't be combined with
+You can't combine `--repair` with
 `--force`/`--profile`/`--symlink`/`--list-profiles`/`--include-group`/
 `--exclude-group`.
 
@@ -753,9 +817,9 @@ cim install toolchains [--symlink] [--force]
 cim install tools [NAME] [--all] [--list]
 ```
 
-#### docs
+#### `docs`
 
-**create** - Aggregate documentation from repos
+**create** - Collect documentation from repos
 
 ```bash
 cim docs create [--force] [--theme THEME] [--symlink]
@@ -773,7 +837,7 @@ cim docs build [--format html|pdf|epub]
 cim docs serve [--port PORT]
 ```
 
-#### release
+#### `release`
 
 Create release tags.
 
@@ -781,51 +845,48 @@ Create release tags.
 cim release --tag TAG [--include PATTERNS] [--exclude PATTERNS] [--dry-run]
 ```
 
-`--genconfig` also writes a release `sdk.yml` with every repository's
-commit frozen. `--flatten DIR` instead writes the release as a standalone
-target: the target's `extends:` chain is merged (see
-[Flattening a target](#flattening-a-target)), every repository in the
-workspace is frozen (inherited ones too), and nothing in the output
-refers to the base targets. Use it for a release whose receiver must not
-see the base manifests:
+`--genconfig` also writes a release `sdk.yml` with every repository's commit
+frozen. `--flatten DIR` instead writes the release as a standalone target: cim
+merges the target's `extends:` chain (see [Flattening a
+target](#flattening-a-target)) and freezes every repository in the workspace
+(inherited ones too). The output refers to no base targets. Use it for a
+release whose receiver must not see the base manifests:
 
 ```bash
 cim release --tag v1.0.0 --flatten ../customer-manifests/targets/my-sdk \
     --deny ~/release-deny.txt
 ```
 
-The per-git build fragments (the gits marked `fragments: true`, or the
-`build_folder:` folders) are not shipped as the repositories that hold
-them: those hold the fragments of every repository of every level, also
-ones the release no longer has and ones a derived target's fragment
-replaced. The release has only the fragments in use (the one that wins
-for each repository, plus a shadowed one it `include`s), at the same
-paths and as `copy_files:` entries, and the fragment repositories are
-left out of `gits:`. With marked gits, the release's `build_folder:`
-lists the folders that hold them, the winning one last. It fails if a fragment includes another file from a
-fragment repository, since the release would not have it, and if a
-fragment in use is outside the workspace (an absolute `build_folder:`
-entry), since it cannot be shipped at the same path.
+cim doesn't ship the per-git build fragments (the gits marked `fragments:
+true`, or the `build_folder:` folders) as the repositories that hold them:
+those hold the fragments of every repository of every level, also ones the
+release no longer has and ones a derived target's fragment replaced. The
+release has only the fragments in use (the one that wins for each repository,
+plus a shadowed one it `include`s), at the same paths and as `copy_files:`
+entries, and cim leaves the fragment repositories out of `gits:`. With marked
+gits, the release's `build_folder:` lists the folders that hold them, the
+winning one last. It fails if a fragment includes another file from a fragment
+repository, since the release would not have it, and if a fragment in use is
+outside the workspace (an absolute `build_folder:` entry), since the release
+can't ship it at the same path.
 
-The chain is read from the manifest source recorded in the workspace,
-or from `--source`. cim lists every place in the output that still
-mentions a name removed by an overlay, so you can review them. The list
-has one line per file, with the manifests and build files that can break
-the release first, then scripts, then docs and patches. A name that is
-part of a longer one (`foo` in `foo-bar` or `foo.zip`) is not a
-mention. Short, generic names still give false hits, so this list is not
-an error. `--deny`
-takes a file with one regex per line (`#` starts a comment). If any file
-path or line in the output matches one, the release fails and nothing is
-written. DIR must be new or empty.
+cim reads the chain from the manifest source recorded in the workspace, or from
+`--source`. cim lists every place in the output that still mentions a name
+removed by an overlay, so you can review them. The list has one line per file,
+with the manifests and build files that can break the release first, then
+scripts, then docs and patches. A name that's part of a longer one (`foo` in
+`foo-bar` or `foo.zip`) isn't a mention. Short, generic names still give false
+hits, so this list isn't an error. `--deny` takes a file with one regular
+expression per line (`#` starts a comment). If any output file or line matches
+one, the release fails and writes nothing. `DIR` must be new or empty.
 
-The list covers only names the overlays removed. A variable, URL or path
-that comes from a base and that the derived target kept is shipped as it
-is, and nothing marks it as coming from a base. For those, `--deny` is
-the only guard, so put in it everything that must not reach the
-receiver, such as the host names and repository paths of the base targets.
+The list covers only names the overlays removed. A variable, URL, or path from
+a base that the derived target keeps ships unchanged, and nothing marks it as
+coming from a base. For those, `--deny` is the only guard, so put in it
+everything that must not reach the receiver, such as the host names and
+repository paths of the base targets.
 
-#### config
+#### `config`
 
 Manage user configuration.
 
@@ -840,21 +901,21 @@ Config location: `~/.config/cim/config.toml` (Unix/Linux/macOS) or
 
 Utility commands for manifest maintenance.
 
-**hash-copy-files** - Compute and update SHA256 hashes for copy_files
-entries in sdk.yml
+**hash-copy-files** - Compute and update SHA256 hashes for `copy_files` entries
+in sdk.yml
 
 ```bash
 cim utils hash-copy-files [--dry-run] [--verbose] [--add-missing]
 ```
 
-**hash-toolchains** - Compute and update SHA256 hashes for toolchain
-archives already present in the local mirror
+**hash-toolchains** - Compute and update SHA256 hashes for toolchain archives
+already present in the local mirror
 
 ```bash
 cim utils hash-toolchains [--dry-run] [--verbose] [--add-missing]
 ```
 
-**sync-copy-files** - Re-run copy_files to sync files to workspace
+**sync-copy-files** - Re-run `copy_files` to sync files to workspace
 
 ```bash
 cim utils sync-copy-files [--dry-run] [--verbose] [--force]
@@ -873,12 +934,11 @@ cim utils update
 cim utils completion [bash|zsh|powershell]
 ```
 
-### Configuration File
+### Configuration file
 
-`cim config -c` will create it for you. Every setting lives under one of
-five tables -- `[workspace]`, `[sources]`, `[build]`, `[network]`,
-`[bootstrap]` -- for a complete list, generate the file and check the
-comments.
+`cim config -c` creates it for you. Every setting lives under one of five
+tables -- `[workspace]`, `[sources]`, `[build]`, `[network]`, `[bootstrap]` --
+for a complete list, generate the file, and check the comments.
 
 ```toml
 [workspace]
@@ -930,14 +990,17 @@ symlink = false
 jobs = 8
 ```
 
-Note: in TOML, a bare `key = value` line always belongs to whichever table
-header appears above it in the file -- there's no syntax to "return to
-root". Always add new settings directly under the correct `[table]` header,
-not after some unrelated table or array entry.
+> [!NOTE]
+> Note: in TOML, a bare `key = value` line always belongs to whichever table
+> header precedes it in the file -- there's no syntax to "return to root."
+> Always add new settings directly under the correct `[table]` header, and
+> never after some unrelated table or array entry.
 
-### Certificate Validation
+### Certificate validation
 
-By default, cim validates TLS certificates when downloading files. By default we use strict checking. If errors are seen related to certificates, then the less secure "relaxed" mode can be used as a workaround."
+By default, cim validates TLS certificates when downloading files using strict
+checking. If certificate errors appear, you can use the less secure "relaxed"
+mode as a workaround.
 
 ```bash
 # Per-command override
@@ -948,17 +1011,18 @@ cim install toolchains --cert-validation=relaxed  # INSECURE
 cert_validation = "auto"  # try strict, fallback to relaxed with warning
 ```
 
-Use `relaxed` mode only in trusted networks. It disables certificate validation and is vulnerable to MITM attacks.
+Use `relaxed` mode only in trusted networks. It disables certificate validation
+and is vulnerable to MITM attacks.
 
-### Git Command Timeout
+### git command timeout
 
-Every git subprocess cim runs (clone, fetch, checkout, ls-remote, ...) is
-guarded by a hard kill timeout, defaulting to 1800 seconds (30 minutes), as a
+cim guards every git subprocess it runs (clone, fetch, checkout, ls-remote, and
+others) with a hard timeout, defaulting to 1800 seconds (30 minutes), as a
 backstop for hangs (non-HTTP transports, a stall before any bytes flow,
 credential-helper issues).
 
-For very large repositories (e.g. full kernel/monorepo histories) on slower
-links, a full `fetch --all --tags` can legitimately take longer than the
+For large repositories (for example, full kernel or monorepo histories) on
+slower links, a full `fetch --all --tags` can legitimately take longer than the
 default even with no stalls. Raise the hard timeout in `config.toml`:
 
 ```toml
@@ -966,12 +1030,12 @@ default even with no stalls. Raise the hard timeout in `config.toml`:
 git_timeout_secs = 3600  # 60 minutes
 ```
 
-Git also has its own HTTP low-speed abort (`http.lowSpeedLimit`/
-`http.lowSpeedTime`), which fails a transfer that drops below a minimum
-average speed for too long. cim leaves this **disabled by default**: large
-clones can legitimately dip below typical low-speed thresholds for a while
-(e.g. while git computes deltas for a huge history) without actually being
-stalled, which caused spurious aborts on otherwise-healthy clones of large
+git also has its own HTTP low-speed cutoff (`http.lowSpeedLimit`/
+`http.lowSpeedTime`), which fails a transfer that drops below a configured
+average speed for too long. cim leaves this **off by default**: large clones
+can legitimately dip below typical low-speed thresholds for a while (for
+example, while git computes deltas for a large history) without stalling at
+all, which caused spurious stops on otherwise-healthy clones of large
 repositories. Opt back in by setting both values in `config.toml`:
 
 ```toml
@@ -986,14 +1050,16 @@ low_speed_time_secs = 30    # ...for more than 30 seconds
 
 The `sdk.yml` manifest defines repositories, build targets, toolchains, and
 variables for an SDK target. The `os-dependencies.yml` defines the host OS
-packages and the python-dependencies.yml defines the Python packages needed
-(if any).
+packages and the python-dependencies.yml defines the Python packages needed (if
+any).
 
 ### Example
 
-Note that this example, isn't a complete manifest, but rather a demonstration of the different sections and features. See the [Quick Start](#quick-start) section for a public facing manifest repository with various targets.
+Note that this example isn't a complete manifest, but rather a demonstration of
+the different sections and features. See the [Quick Start](#quick-start)
+section for a public facing manifest repository with a range of targets.
 
-#### sdk.yml
+#### `sdk.yml`
 ```yaml
 ################################################################################
 # Manifest variables — optional key-value pairs that can be reused across
@@ -1056,9 +1122,9 @@ build_folder: build
 # system.
 #
 # post_install_commands: optional commands to run after toolchain installation
-# environment: optional environment variables to set during post-install commands
-#   - Supports variable expansion: $PWD (install dir), $WORKSPACE (workspace root), $HOME
-#   - Useful for isolating toolchain installations from system-wide installations
+# environment: optional vars to set during post-install commands
+#   - Supports vars: $PWD (install dir), $WORKSPACE (root), $HOME
+#   - Useful for isolating toolchains from system-wide installations
 # headers/basic_auth: optional, for downloads that require authentication
 #   - headers is a map of header name to value ($VAR/${VAR} expansion in
 #     values); same as copy_files:'s headers/basic_auth (see below)
@@ -1074,7 +1140,7 @@ toolchains:
     arch: arm64
 
   # Example: proprietary toolchain behind a Bearer-token-gated download.
-  # $MY_API_TOKEN must be exported in the host environment before running
+  # $API_TOKEN must be exported in the host environment before running
   # "cim install toolchains" -- cim never stores or logs the token.
   - name: toolchain_files.tgz
     url: https://my-remote-server.com/protected/versions/some-toolchain
@@ -1082,7 +1148,7 @@ toolchains:
     strip_components: 2 # flatten the tarball's embedded version/component dirs
     os: linux
     headers:
-      Authorization: "Bearer $MY_API_TOKEN"
+      Authorization: "Bearer $API_TOKEN"
     post_install_commands:
       - "find ${{ PWD }} -name '*.so' -exec patchelf --clear-execstack {} \\;"
 
@@ -1204,12 +1270,12 @@ copy_files:
   - source: https://my-remote-server.com/protected/foobar.tgz
     dest: downloads/protected-foobar.tgz
     headers:
-      Authorization: "Bearer $MY_API_TOKEN"
+      Authorization: "Bearer $API_TOKEN"
     cache: true
 
   - source: https://my-remote-server.com/generic/foobar.zip
     dest: downloads/generic-foobar.zip
-    basic_auth: "token:$MY_API_TOKEN"
+    basic_auth: "token:$API_TOKEN"
     cache: true
 
   # Only downloaded on macOS hosts
@@ -1261,7 +1327,7 @@ install:
     depends_on_gits:
       - zephyr
     commands:
-      - . .venv/bin/activate && pip install -r zephyr/scripts/requirements-base.txt
+      - .venv/bin/pip install -r zephyr/scripts/requirements-base.txt
     sentinel: true
 
 
@@ -1289,7 +1355,7 @@ install:
 #             as build-priv). They are searched last to first, so the most
 #             derived level's <name>.mk wins; one that includes the base's
 #             file as well adds to it instead of replacing it. When any git is
-#             marked, build_folder: is not used. overlay: gits: modify: can set it.
+#             marked, build_folder: is not used; overlay: modify: sets it.
 # python-deps: path(s) to requirements.txt files for this repository's Python
 #             dependencies, relative to the git's own checkout directory.
 #             Accepts a single path or a list. cim install pip creates an
@@ -1352,15 +1418,28 @@ gits:
       - platform
 ```
 
-#### os-dependencies.yml
-Here we define the host OS dependencies for different OS'es. If the distros use the same package names, we can use YAML anchors to avoid duplication (as seen in the example below). This is the source when running `cim install os-deps`. Here `cim` will detect the host OS and distro and then run the corresponding command with the corresponding packages. Note that `cim` will ask for sudo permissions to install the packages on Linux systems. There are also commands to opt out from the sudo requirement (`--no-sudo`) and to run the installation with `--yes` to avoid the interactive confirmation, something that can be useful in CI environments.
+#### `os-dependencies.yml`
+Define the host OS dependencies here for different OSes. If the distros use the
+same package names, you can use YAML anchors to avoid duplication (as seen in
+the example below). This file is the source for `cim install os-deps`. `cim`
+detects the host OS and distro and then runs the corresponding command with the
+corresponding packages. Note that `cim` asks for sudo permissions to install
+the packages on Linux systems. The `--no-sudo` flag opts out of sudo, and
+`--yes` runs the installation without the interactive confirmation, which can
+be useful in CI environments.
 
-`command:` is the command to install packages for that particular OS/distro. For example, `apt install` for Ubuntu and `dnf install` for Fedora, `brew install` for macOS, `winget` for Windows etc.
+`command:` is the command to install packages for that particular OS/distro.
+For example, `apt install` for Ubuntu and `dnf install` for Fedora, `brew
+install` for macOS, `winget` for Windows etc.
 
-`packages:` is the list of packages to install for that particular OS/distro. It accepts two forms:
+`packages:` is the list of packages to install for that particular OS/distro.
+It accepts two forms:
 
 - **Flat list** — the standard form: `packages: *anchor` or an inline sequence.
-- **Composed list** — a list of lists, where each element is itself a list (typically a YAML anchor). `cim` flattens and deduplicates all sublists into one install command at runtime. This is useful when a target needs a shared base plus architecture-specific extras, avoiding full list duplication.
+- **Composed list** — a list of lists, where each element is itself a list
+  (typically a YAML anchor). `cim` flattens and deduplicates all sublists into
+  one install command at runtime. This is useful when a target needs a shared
+  base plus architecture-specific extras, avoiding full list duplication.
 
 ```yaml
 # Common package lists using YAML anchors for DRY
@@ -1437,10 +1516,18 @@ macos:
       - python@3.14
 ```
 
-#### python-dependencies.yml
-Here we define workspace-wide Python dependencies — typically cim tooling such as documentation (sphinx) and linting. Everything defined in here ends up in the shared `<workspace>/.venv` folder after running `cim install pip`. As can be seen in the example below, we can define different profiles for different purposes. If you don't specify a profile when running the install command, the `default` profile will be used. You can also specify multiple profiles at the same time using the `-p` or `--profile` option.
+#### `python-dependencies.yml`
+Define workspace-wide Python dependencies here — typically cim tooling such as
+documentation (sphinx) and linting. Everything defined here ends up in the
+shared `<workspace>/.venv` folder after you run `cim install pip`. The example
+below shows how to define different profiles for different purposes. If you
+don't specify a profile when you run the install command, cim uses the
+`default` profile. You can also specify more than one profile at once using the
+`-p` or `--profile` option.
 
-A profile may list inline `packages:` (optionally version-pinned, e.g. `sphinx==7.2.6`) and/or `requirements:` paths to existing `requirements.txt` files, so you don't have to copy pins by hand:
+A profile may list inline `packages:` (optionally version-pinned, for example
+`sphinx==7.2.6`) and `requirements:` paths to existing `requirements.txt`
+files, so you don't have to copy pins by hand:
 
 ```yaml
 profiles:
@@ -1451,7 +1538,11 @@ profiles:
       - docs/requirements.txt
 ```
 
-**Where do my Python deps go?** Rule of thumb: if a *repository* ships a `requirements.txt`, declare it via `python-deps:` on that git's `gits:` entry (it gets its own isolated `.cim/<git>/.venv`). If it's *workspace-wide cim tooling* shared across repos, put it in a `python-dependencies.yml` profile (shared `<workspace>/.venv`).
+**Where do Python dependencies go?** Rule of thumb: if a *repository* ships a
+`requirements.txt`, declare it via `python-deps:` on that git's `gits:` entry
+(it gets its own isolated `.cim/<git>/.venv`). If it's *workspace-wide cim
+tooling* shared across repos, put it in a `python-dependencies.yml` profile
+(shared `<workspace>/.venv`).
 
 ```yaml
 profiles:
@@ -1497,26 +1588,26 @@ default: docs
 
 ### Composing Manifests: `extends:` and `overlay:`
 
-A target's `sdk.yml` can declare `extends: <base-target>` to build on top
-of another target instead of duplicating its whole manifest. This is
-useful when several targets share most of their `gits:`/`toolchains:`/
-`install:`/`copy_files:` content and only differ in a few places.
+A target's `sdk.yml` can declare `extends: <base-target>` to build on top of
+another target instead of duplicating its whole manifest. This is useful when
+targets share most of their `gits:`/`toolchains:`/ `install:`/`copy_files:`
+content and differ only in small ways.
 
 A derived target's `sdk.yml` carries two distinct kinds of content:
 
 - **New entries** unique to this target: added directly to the normal
-  `gits:`/`toolchains:`/`install:`/`copy_files:`/`variables:` lists/maps,
+  `gits:`/`toolchains:`/`install:`/`copy_files:`/`variables:` lists and maps,
   exactly as in a target with no `extends:` at all. Scalar sections
   (`envsetup`/`build`/`test`/`clean`/`flash`/`help`/`build_folder`/`direnv`/
-  `phases`) are plain whole-value overrides of the base's value; the phase
-  targets can opt in to including the base's value with `${{ INHERIT }}`
-  (see below). `makefile_include:` follows the same rule.
-  `build_folder:` is always replaced as a whole; to layer fragments
-  across levels, mark gits `fragments: true` (see
-  [Build fragments of a derived target](#build-fragments-of-a-derived-target)).
+  `phases`) are plain whole-value overrides of the base's value. The phase
+  targets can opt in to including the base's value with `${{ INHERIT }}` (see
+  below). `makefile_include:` follows the same rule. cim always replaces
+  `build_folder:` as a whole. To layer fragments across levels, mark gits
+  `fragments: true` (see [Build fragments of a derived
+  target](#build-fragments-of-a-derived-target)).
 - **`overlay:`** (a key on the same `sdk.yml`): `remove:`/`keep:`/`modify:`
-  operations against content *inherited* from the base. There is no
-  `add:` here — anything new goes directly in the sections above instead.
+  operations against content *inherited* from the base. No `add:` key exists
+  here — anything new goes directly in the preceding sections instead.
 
 ```yaml
 # sdk.yml
@@ -1551,27 +1642,26 @@ overlay:
 ```
 
 `extends.source` accepts the same forms as `--source` (see [Manifest
-source formats](#manifest-source-formats)). A relative path there is
-resolved from the directory `cim` is run in, not from the manifest that
-declares it, so `source: ../base-manifests.git` only works when run from
-the right place. Use an absolute path or a `file://` URL instead.
+source formats](#manifest-source-formats)). `cim` resolves a relative path
+there from the directory you run `cim` in, not from the manifest that
+declares it, so `source: ../base-manifests.git` works only when you run
+from the right place. Use an absolute path or a `file://` URL instead.
 
 Merge order per list section is always fixed: **remove** (against the
 base only) → **combine** (base-after-removal plus this target's own new
-`sdk.yml` entries — a name/dest collision here is a hard error) →
-**modify** (against the combined result). `remove:`/`modify:` entries
+`sdk.yml` entries — a name or `dest` collision here is a hard error) →
+**`modify:`** (against the combined result). `remove:`/`modify:` entries
 that don't exist, and `sdk.yml` entries that collide with an inherited
 name, are hard errors rather than silent no-ops.
 
 #### Inheriting only part of a base: `keep:`
 
 By default a derived target inherits everything from its base, including
-whatever the base adds later: a new repository in the base shows up in
-every target that extends it, and the derived target has to remove it if
-it doesn't want it. A target that uses a small part of a large base can
-list what it keeps instead. Each section (`gits`, `toolchains`, `install`,
-`copy_files` by dest, `variables`) takes `keep:` as an alternative to
-`remove:`:
+whatever the base adds later: a new repository in the base shows up in every
+target that extends it, and the derived target has to remove it if it doesn't
+want it. A target that uses a small part of a large base can list what it keeps
+instead. Each section (`gits`, `toolchains`, `install`, `copy_files` by `dest`,
+`variables`) takes `keep:` as an alternative to `remove:`:
 
 ```yaml
 extends: base-sdk
@@ -1584,50 +1674,48 @@ overlay:
     keep: []               # none of the base's toolchains
 ```
 
-Every base entry that is not listed is dropped, so entries the base adds
-later are not inherited. The target's own entries are not affected.
-`keep:` happens in the remove step: `modify:` still works on kept
-entries, and references to install steps that `keep:` drops are removed
-as for `remove:`. A kept name the base doesn't have (any more) is an
-error, and `keep:` and `remove:` can't both be used in one section. A
-section without `keep:` inherits everything, as before. A `keep:` with
-nothing after it is an error too, as it would look like "keep nothing"
-but inherit the whole base: write `keep: []` to keep nothing.
+cim drops every base entry that isn't listed, so entries the base adds later
+aren't inherited. The target's own entries aren't affected. `keep:` happens in
+the remove step: `modify:` still works on kept entries, and cim removes
+references to install steps that `keep:` drops, as it does for `remove:`. A
+kept name the base doesn't have (any more) is an error, and you can't combine
+`keep:` and `remove:` in one section. A section without `keep:` inherits
+everything, as before. A `keep:` with nothing after it's an error too, as it
+would look like "keep nothing" but inherit the whole base: write `keep: []` to
+keep nothing.
 
-An entry that is left out of `keep:` is gone before the target's own
-entries are added, so the target can define an entry with the same name
-(or `dest:`) itself to replace it. There is no `remove:` to see in the
-file; the entry is missing from `keep:`.
+cim drops any entry you leave out of `keep:` before it adds the target's own
+entries, so the target can define an entry with the same name (or `dest:`)
+itself and replace it. You won't see a `remove:` in the file: the entry is
+missing from `keep:`.
 
 #### Following base changes on purpose: pinning the base
 
-`extends: base-sdk` follows the base target's default version, so
-every change to the base reaches the derived target at once. To take
-base changes only when you choose to, pin the base to a tag and bump it
-deliberately:
+`extends: base-sdk` follows the base target's default version, so every change
+to the base reaches the derived target at once. To take base changes only when
+you choose to, pin the base to a tag and bump it deliberately:
 
 ```yaml
 extends: base-sdk@v2026.10   # or the structured form's version:
 ```
 
-Before bumping, compare the merged result for the old and the new base
-with [`cim release --flatten`](#flattening-a-target), for example by
-temporarily pinning each version, flattening a workspace for each, and
-running `diff -r` on the two outputs. Look for a new base entry with the same name (a repository,
-toolchain or install step) or `dest` (a `copy_files:` entry) as one the
-derived target defines itself. `cim init` and `cim update` stop with an
-error on that until the target renames its own entry, or drops it and
-changes the base's with `overlay: modify:`. A variable is the exception:
-the derived target's own value wins.
+Before bumping, compare the merged result for the old and the new base with
+[`cim release --flatten`](#flattening-a-target), for example by temporarily
+pinning each version, flattening a workspace for each, and running `diff -r` on
+the two outputs. Look for a new base entry with the same name (a repository,
+toolchain or install step) or `dest` (a `copy_files:` entry) as one the derived
+target defines itself. `cim init` and `cim update` stop with an error on that
+until the target renames its own entry, or drops it and changes the base's with
+`overlay: modify:`. A variable is the exception: the derived target's own value
+wins.
 
 `makefile_include:` follows the same rule as the phase targets: a derived
-`makefile_include:` replaces the base's, and `${{ INHERIT }}` as an item
-of `files:` and/or `exclude:` stands for the base's items at that
-position. This matters for a shared base target extended by several
-independent derived targets, since each can add its own `-include`
-directives and auto-discovery exclusions while keeping what the base
-set, and can leave the base's exclusions out to bring those fragments
-back:
+`makefile_include:` replaces the base's, and `${{ INHERIT }}` as an item of
+`files:` or `exclude:` stands for the base's items at that position. This
+matters for a shared base target extended by different independent derived
+targets, since each can add its own `-include` directives and auto-discovery
+exclusions while keeping what the base set, and can leave the base's exclusions
+out to bring those fragments back:
 
 ```yaml
 makefile_include:
@@ -1638,18 +1726,17 @@ makefile_include:
     - ${{ INHERIT }}        # keep the base's exclusions
 ```
 
-For now, a derived `makefile_include:` without `${{ INHERIT }}` still has
-the base's entries merged in first (exact duplicates skipped), as in
-earlier releases, and cim prints a warning. A later release will make
-that a plain replacement, so add `${{ INHERIT }}` to keep the base's
-entries.
+For now, a derived `makefile_include:` without `${{ INHERIT }}` still has the
+base's entries merged in first (exact duplicates skipped), as in earlier
+releases, and cim prints a warning. A later release makes that a plain
+replacement, so add `${{ INHERIT }}` to keep the base's entries.
 
-The phase targets (`envsetup:`, `build:`, `test:`, `clean:`, `flash:`,
-`help:` and the [custom phases](#custom-phases)) follow one rule: if the derived target defines one, it
-replaces the base's value as a whole, both `commands:` and `depends_on:`.
-If it doesn't define one, it inherits the base's unchanged. To extend the
-base's value instead of replacing it, put `${{ INHERIT }}` as a list item
-of `commands:` and/or `depends_on:`, where the base's items belong:
+The phase targets (`envsetup:`, `build:`, `test:`, `clean:`, `flash:`, `help:`
+and the [custom phases](#custom-phases)) follow one rule: if the derived target
+defines one, it replaces the base's value as a whole, both `commands:` and
+`depends_on:`. If it doesn't define one, it inherits the base's unchanged. To
+extend the base's value instead of replacing it, put `${{ INHERIT }}` as a list
+item of `commands:` or `depends_on:`, where the base's items belong:
 
 ```yaml
 # example/sdk.yml (base)
@@ -1670,40 +1757,37 @@ build:
     - ./post-process.sh
 ```
 
-`commands:` and `depends_on:` are independent: using `${{ INHERIT }}` in
-one does not inherit the other. To drop an inherited item, leave out
-`${{ INHERIT }}` and list the ones you want. `${{ INHERIT }}` must be a
-list item of its own (not part of a longer command), is an error in a
-target that doesn't declare `extends:` and anywhere outside the phase
-targets (custom phases included) and `makefile_include:`, and expands to nothing if the
-base has no such section. In a chain it stands for the already merged
-value of the level below. `INHERIT` can't be used as a `variables:`
-name. It always inserts the base's list as one block; there is no way to
-inherit all but one of its commands.
+`commands:` and `depends_on:` are independent: using `${{ INHERIT }}` in one
+doesn't inherit the other. To drop an inherited item, leave out `${{ INHERIT
+}}` and list the ones you want. `${{ INHERIT }}` must be a list item of its own
+(not part of a longer command), is an error in a target that doesn't declare
+`extends:` and anywhere outside the phase targets (custom phases included) and
+`makefile_include:`, and expands to nothing if the base has no such section. In
+a chain it stands for the already merged value of the level below. You can't
+use `INHERIT` as a `variables:` name. It always inserts the base's list as one
+block, with no way to inherit all but one of its commands.
 
 For now, a derived `envsetup:` that uses `${{ INHERIT }}` nowhere is still
 merged as in earlier releases, and cim prints a warning: the base's
 `depends_on:` come first, followed by the derived target's own (exact
 duplicates skipped), and an `envsetup:` without commands keeps the base's
-commands. A later release will make that a plain replacement, as for the
-other phase targets, so add `${{ INHERIT }}` to keep the base's items.
+commands. A later release makes that a plain replacement, as for the other
+phase targets, so add `${{ INHERIT }}` to keep the base's items.
 
-Each item of `commands:` becomes one Makefile recipe line, and Make runs
-every line in its own shell. A multi-line shell construct (`if`/`else`,
-a loop) must therefore be joined with a trailing `\` and `;`, as in any
-Makefile, and a `cd` does not carry over to the next line. In a block
-string (`commands: |`) `${{ INHERIT }}` is just a line of its own, and an
-inherited block that contains such a construct stays intact. Don't end
-the line before `${{ INHERIT }}` with `\`, since Make would join it with
-the first inherited line.
+Each item of `commands:` becomes one Makefile recipe line, and Make runs every
+line in its own shell. A multi-line shell construct (`if`/`else`, a loop) must
+use a trailing `\` and `;` to join lines, as in any Makefile, and a `cd`
+doesn't carry over to the next line. In a block string (`commands: |`) `${{
+INHERIT }}` is just a line of its own, and an inherited block that contains
+such a construct stays intact. Don't end the line before `${{ INHERIT }}` with
+`\`, since Make would join it with the first inherited line.
 
 #### Build fragments of a derived target
 
-A derived target often needs other build steps than its base, in the
-base's `<git>.mk` fragments or in fragments of its own. Rather than
-forking the base's fragment repository onto a branch, keep only the
-fragments the target adds or changes in a small repository of its own,
-and mark it `fragments: true`:
+A derived target often needs other build steps than its base, in the base's
+`<git>.mk` fragments or in fragments of its own. Rather than forking the base's
+fragment repository onto a branch, keep only the fragments the target adds or
+changes in a small repository of its own, and mark it `fragments: true`:
 
 ```yaml
 extends: base-sdk
@@ -1714,18 +1798,17 @@ gits:
     fragments: true
 ```
 
-The base marks its own fragment repository the same way. The derived
-target's gits come after the base's in the merged `gits:`, and the later
-marked git wins, so for each repository the derived target's `<git>.mk`
-is used when it has one; every other repository keeps the base's
-fragment, and the base's fragment repository keeps following its own
-branch. If the base still uses `build_folder:` (or the default `build/`)
-instead of a marked git, mark that git from the derived target with
-`overlay: gits: modify:` and `fragments: true`: once any git is marked,
-`build_folder:` is not used, so the base's fragments would otherwise not
-be found. `build_folder:` itself has no `${{ INHERIT }}`: a derived value
-replaces the base's. A fragment of the
-derived target can replace the base's, or `include` it and add to it:
+The base marks its own fragment repository the same way. The derived target's
+gits come after the base's in the merged `gits:`, and the later marked git
+wins, so for each repository cim uses the derived target's `<git>.mk` when it
+has one. Every other repository keeps the base's fragment, and the base's
+fragment repository keeps following its own branch. If the base still uses
+`build_folder:` (or the default `build/`) instead of a marked git, mark that
+git from the derived target with `overlay: gits: modify:` and `fragments:
+true`. Once you mark any git, `cim makefile` ignores `build_folder:`, so the
+base's fragments would otherwise go missing. `build_folder:` itself has no `${{
+INHERIT }}`: a derived value replaces the base's. A fragment of the derived
+target can replace the base's, or `include` it and add to it:
 
 ```makefile
 # build-my-target/zephyr.mk
@@ -1735,37 +1818,35 @@ zephyr-flash:
 	west flash -d $(WORKSPACE)/out/zephyr
 ```
 
-`cim makefile` reads the fragment in use, and any shadowed one it
-includes, to find the `<git>-<phase>` targets for the `sdk-<phase>`
-targets. A fragment that does not include the base's one hides the
-base's targets. Make warns about a recipe that is defined twice, so add
-new targets in the derived fragment instead of redefining the base's.
+`cim makefile` reads the fragment in use, and any shadowed one it includes, to
+find the `<git>-<phase>` targets for the `sdk-<phase>` targets. A fragment that
+doesn't include the base's one hides the base's targets. Make warns when a
+recipe appears twice, so add new targets in the derived fragment instead of
+redefining the base's.
 
-cim warns about fragments that went missing, since otherwise the only
-sign is a workspace without `<git>-<phase>` targets or a `make` error far
-from the cause. While merging, it warns when the base has a git that
-provides fragments and `keep:` or `remove:` left none in the result.
-`cim makefile` warns when fragments are configured but none is found, and
-when a `depends_on:` of a phase target or a `build_depends_on:` of a
-repository names a `<git>-<phase>` target that no fragment in use and no
-`makefile_include:` file defines.
+cim warns about fragments that went missing, since otherwise the only sign is a
+workspace without `<git>-<phase>` targets or a `make` error far from the cause.
+While merging, it warns when the base has a git that provides fragments and
+`keep:` or `remove:` left none in the result. `cim makefile` warns when you
+configure fragments but none exist, and when a `depends_on:` of a phase target
+or a `build_depends_on:` of a repository names a `<git>-<phase>` target that no
+fragment in use and no `makefile_include:` file defines.
 
-When an overlay removes an install step with `install: remove:`, cim
-also drops the base's references to it (`install-<name>` in the phase
-targets' `depends_on` and in the gits' `build_depends_on`), so the
-Makefile has no prerequisite without a rule. This is not done when the
-derived target defines a new install step with the same name. A
-reference in the derived target's own `sdk.yml` is not changed.
+When an overlay removes an install step with `install: remove:`, cim also drops
+the base's references to it (`install-<name>` in the phase targets'
+`depends_on` and in the gits' `build_depends_on`), so the Makefile has no
+prerequisite without a rule. cim skips this when the derived target defines a
+new install step with the same name. cim leaves a reference in the derived
+target's own `sdk.yml` unchanged.
 
-`os-dependencies.yml`/`python-dependencies.yml` are also per-level:
-each level of the `extends:` chain can have its own copy (not merged,
-just copied and processed independently), so `cim install os-deps`/
-`cim install pip` install packages from every level found in the
-workspace.
+`os-dependencies.yml`/`python-dependencies.yml` are also per-level: each level
+of the `extends:` chain can have its own copy (not merged, just copied and
+processed independently), so `cim install os-deps`/ `cim install pip` install
+packages from every level found in the workspace.
 
-To leave out packages of the base's files, the derived target's
-`overlay:` takes `os_dependencies:` and `python_dependencies:` sections
-with `remove:` or `keep:`, like the other sections:
+To leave out packages of the base's files, the derived target's `overlay:`
+takes `os_dependencies:` and `python_dependencies:` sections with `remove:` or
+`keep:`, like the other sections:
 
 ```yaml
 overlay:
@@ -1776,48 +1857,48 @@ overlay:
     keep: [git, make]      # of the base's packages, only these
 ```
 
-A package is named without its version, extras or marker (`bcrypt` for
-`bcrypt==5.0.0`; Python names are compared as pip does). It is dropped
-from every profile of every Python file, and every distro of every OS
-file, of the levels below the one that declares the overlay. The
-declaring level's own file is not changed, so a package can be removed
-from the base and listed again there. As elsewhere, a name the base
-doesn't have is an error, and `keep:` and `remove:` can't both be used in
-a section. `cim install` and `cim release --flatten` apply them alike.
+cim names a package without its version, extras or marker (`bcrypt` for
+`bcrypt==5.0.0`, and Python compares names as pip does). cim drops it from
+every profile of every Python file, and every distro of every OS file, of the
+levels below the one that declares the overlay. The declaring level's own file
+stays unchanged, so you can remove a package from the base and list it again
+there. As elsewhere, a name the base doesn't have is an error, and you can't
+combine `keep:` and `remove:` in one section. `cim install` and `cim release
+--flatten` apply them alike.
 
-`cim init` never flattens an `extends:` chain to disk — every level's
-original files are copied into the workspace verbatim so they stay
-independently recognizable and re-editable. The originally-requested
-target keeps the bare `sdk.yml`/`os-dependencies.yml`/
-`python-dependencies.yml` names at the workspace root; each ancestor's
-own files are copied into a `.cim/target-overlays/` subfolder (nested
-under the same `.cim/` directory already used for per-git Python venvs)
-with a `<target>-` prefix (e.g. `.cim/target-overlays/example-sdk.yml`,
-`.cim/target-overlays/example-os-dependencies.yml`), keeping the
-workspace root uncluttered:
+`cim init` never flattens an `extends:` chain to disk — it copies every level's
+original files into the workspace verbatim so they stay independently
+recognizable and re-editable. The originally requested target keeps the bare
+`sdk.yml`/`os-dependencies.yml`/ `python-dependencies.yml` names at the
+workspace root. cim copies each ancestor's own files into a
+`.cim/target-overlays/` subfolder (nested under the same `.cim/` directory
+already used for per-git Python venvs) with a `<target>-` prefix (for example
+`.cim/target-overlays/example-sdk.yml`,
+`.cim/target-overlays/example-os-dependencies.yml`), keeping the workspace root
+uncluttered:
 
 ```bash
 ls -a $HOME/dsdk-overlay-example
-# sdk.yml                     <- overlay-example's own manifest (extends: example,
-#                                including its own overlay: remove/modify diff)
+# sdk.yml                     <- overlay-example's own manifest
+#                                (extends: example, overlay: remove/modify)
 # os-dependencies.yml         <- overlay-example's own OS package list
 # .cim/target-overlays/
 #   example-sdk.yml            <- example's original manifest, copied verbatim
-#   example-os-dependencies.yml <- example's own OS package list, copied verbatim
+#   example-os-dependencies.yml <- example's OS package list, copied as-is
 ```
 
-See [`targets/overlay-example`](https://github.com/joabech/cim-manifests/tree/main/targets/overlay-example)
-in the public manifests repository for a complete, working example that
-extends `targets/example`.
+See
+[`targets/overlay-example`](https://github.com/joabech/cim-manifests/tree/main/targets/overlay-example)
+in the public manifests repository for a complete, working example that extends
+`targets/example`.
 
 #### Flattening a target
 
-`cim release --flatten DIR` writes a target and its whole `extends:`
-chain as one standalone target, without `extends:` or `overlay:`. Use it
-to publish a target without the base targets it is built from. It runs
-from an initialized workspace, resolves the chain from the manifest
-source recorded there, and freezes every repository to the commit
-cloned:
+`cim release --flatten DIR` writes a target and its whole `extends:` chain as
+one standalone target, without `extends:` or `overlay:`. Use it to publish a
+target without the base targets it extends. It runs from an initialized
+workspace, resolves the chain from the manifest source recorded there, and
+freezes every repository to the commit cloned:
 
 ```bash
 cd ~/dsdk-overlay-example
@@ -1830,29 +1911,27 @@ cim release --flatten /tmp/overlay-example-flat
 #                             that declared them
 ```
 
-The merge is the same one `cim init` does. In the combined dependency
-files, keys are merged, lists are joined without duplicates, and for any
-other value the derived level wins. `${{ VAR }}` references are kept as
-written, and comments are not carried over. The `sdk.yml` is laid out for
-reading: a blank line between entries and a banner before each section,
-unless `no_dividers = true` is set under `[build]` in the user config (the
-same setting as for the generated Makefile). Files of entries removed with
-`overlay: remove:` are not copied. The output directory must be new or
-empty; `--force` replaces it.
+The merge is the same one `cim init` does. In the combined dependency files,
+cim merges keys, joins lists without duplicates, and for any other value the
+derived level wins. `${{ VAR }}` references stay as written, and comments don't
+carry over. cim lays out the `sdk.yml` for reading: a blank line between
+entries and a banner before each section, unless you set `no_dividers = true`
+under `[build]` in the user config (the same setting as for the generated
+Makefile). cim doesn't copy files of entries removed with `overlay: remove:`.
+The output directory must be new or empty. `--force` replaces it.
 
-The root `.cim.yml` lists the target next to its `sdk.yml`, so the output
-is a manifest source as it is: `cim init -t NAME -s DIR`, `cim list-targets
--s DIR` and a further `cim release --flatten` work on it without
-`--manifest-path`.
-It names only the flattened target, never its bases. To publish the target
-in a manifest repository instead, copy the output into its `targets/NAME/`
-folder (without `.cim.yml`).
+The root `.cim.yml` lists the target next to its `sdk.yml`, so the output works
+as a manifest source: `cim init -t NAME -s DIR`, `cim list-targets -s DIR` and
+a further `cim release --flatten` work on it without `--manifest-path`. It
+names only the flattened target, never its bases. To publish the target in a
+manifest repository instead, copy the output into its `targets/NAME/` folder
+(without `.cim.yml`).
 
 ---
 
 ## Examples
 
-### Basic Workflow
+### Basic workflow
 
 ```bash
 # List available targets
@@ -1873,7 +1952,8 @@ make sdk-build
 make sdk-test
 ```
 
-The same example, but using `--install` which runs the individual install automatically after setting up the workspace.
+The same example, but using `--install` which runs the individual install
+automatically after setting up the workspace.
 
 ```bash
 # List available targets
@@ -1887,7 +1967,7 @@ cd ~/optee
 make sdk-test
 ```
 
-### Custom Manifest
+### Custom manifest
 
 ```bash
 # Create manifest structure
@@ -1910,14 +1990,14 @@ cim init --target my-sdk --source ./my-manifests
 
 ---
 
-## Experimental Features
+### Experimental features
 
 ### Docker
 
-The `docker create` command generates a Dockerfile that downloads `cim`
-from GitHub Releases and runs `cim init` to set up the workspace inside
-the container. It can be run from anywhere — no source tree or
-cross-compilation required.
+The `docker create` command generates a Dockerfile that downloads `cim` from
+GitHub Releases and runs `cim init` to set up the workspace inside the
+container. You can run it from anywhere — no source tree or cross-compilation
+required.
 
 ```bash
 # Generate Dockerfile
@@ -1929,23 +2009,22 @@ docker run -it sdk-dev
 ```
 
 Options:
-- `--target` (`-t`): Target name (required)
-- `--source` (`-s`): Manifest source URL or local path
-- `--version` (`-v`): Target version (branch/tag)
-- `--distro` (`-d`): Base Docker image (default: `ubuntu:22.04`)
-- `--output` (`-o`): Output Dockerfile path (default: `Dockerfile`)
-- `--force` (`-f`): Overwrite existing Dockerfile
+- `--target` (`-t`): target name (required)
+- `--source` (`-s`): manifest source URL or local path
+- `--version` (`-v`): target version (branch or tag)
+- `--distro` (`-d`): base Docker image (default: `ubuntu:22.04`)
+- `--output` (`-o`): output Dockerfile path (default: `Dockerfile`)
+- `--force` (`-f`): overwrite existing Dockerfile
 
 ---
 
 ## Contributing
 
 Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md)
-before submitting a pull request. All commits must be signed off
-(`git commit -s`) per the
-[Developer Certificate of Origin](DCO).
+before submitting a pull request. Sign off all commits (`git commit -s`) per
+the [Developer Certificate of Origin](DCO).
 
 ## License
 
-This project is licensed under the Apache License 2.0. See the
-[LICENSE](LICENSE) file for details.
+This project uses the Apache License 2.0. See the [LICENSE](LICENSE) file for
+details.
