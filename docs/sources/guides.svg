@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="100" viewBox="0 0 800 100" fill="none">
+  <g stroke-width="2">
+    <path fill="#f5eefe" d="M0 0h200v100H0z"/>
+    <path stroke="#e1caf9" d="M0 32h200M0 68h200M38 0v100M162 0v100"/>
+    <path stroke="#101820" d="M0 14h54q14 0 14 14v23m64 0V28q0-14 14-14h54M0 86h38m124 0h38"/>
+    <path fill="#fff" stroke="#101820" d="M52 56h96l12 27H40z"/>
+    <rect x="40" y="71" width="120" height="19" rx="3" fill="#101820"/>
+    <path stroke="#a754ec" stroke-width="8" d="M100 0v55m-18-19 18 19 18-19"/>
+    <circle cx="144" cy="80" r="3" fill="#fff"/>
+    <path fill="#8e3dc7" d="M10 26h12v12H10zM178 26h12v12h-12z"/>
+  </g>
+  <g transform="translate(200)" stroke-width="2">
+    <path fill="#ebf3ff" d="M0 0h200v100H0z"/>
+    <path stroke="#bfd8fa" d="M0 25h200M0 74h200M50 0v100M150 0v100"/>
+    <rect x="26" y="13" width="148" height="74" rx="4" fill="white" stroke="#101820"/>
+    <path stroke="#101820" d="M26 30h148"/>
+    <path stroke="#0067b9" stroke-width="5" d="m43 44 14 13-14 13m22 0h28"/>
+    <path stroke="#101820" stroke-dasharray="4 4" stroke-width="4" d="M35 22h21"/>
+    <rect x="116" y="43" width="76" height="31" rx="3" fill="#0067b9"/>
+    <path stroke="#fff" stroke-width="3" d="m127 58 5 5 10-10m7 5h32"/>
+  </g>
+  <g transform="translate(400)" stroke-width="2">
+    <path fill="#fff0e8" d="M0 0h200v100H0z"/>
+    <path stroke="#ffc7a6" d="M0 25h200M0 75h200M35 0v100M100 0v100M165 0v100"/>
+    <path stroke="#101820" stroke-width="3" d="M0 75h200M35 75c39 0 26-50 65-50s26 50 65 50"/>
+    <g fill="#fff" stroke="#101820" stroke-width="3">
+      <circle cx="35" cy="75" r="9"/><circle cx="165" cy="75" r="9"/>
+      <circle cx="100" cy="25" r="9" fill="#f56612"/>
+    </g>
+    <path fill="#c54800" d="M93 68h14v14H93z"/>
+    <path stroke="#101820" d="M26 25h18m-9-9v18m121-9h18"/>
+  </g>
+  <g transform="translate(600)" stroke-width="2">
+    <path fill="#eff0f2" d="M0 0h200v100H0z"/>
+    <path stroke="#d0d5da" d="M0 20h200M0 50h200M0 80h200M26 0v100M174 0v100"/>
+    <path fill="white" stroke="#101820" d="M49 105V9h79l23 23v73M128 9v23h23"/>
+    <path stroke="#101820" stroke-width="5" d="M65 30h27M76 48h56M76 66h36M76 84h50"/>
+    <path stroke="#0067b9" stroke-width="6" stroke-dasharray="6 12" d="M65 45v45"/>
+    <path fill="#0067b9" d="M139 55h35v19h-35z"/>
+  </g>
+</svg>

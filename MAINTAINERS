@@ -79,6 +79,10 @@ DOCUMENTATION
 M:	Joakim Bech <Joakim.Bech@analog.com>
 S:	Maintained
 F:	README.md
+F:	docs/
+F:	scripts/*.js
+F:	scripts/rollup.config.mjs
+F:	style/
 F:	CONTRIBUTING.md
 F:	CODE_OF_CONDUCT.md
 F:	SECURITY.md

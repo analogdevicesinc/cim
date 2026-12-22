@@ -2018,6 +2018,52 @@ Options:
 
 ---
 
+## Development of the docs scripts
+
+Development mode watches the source code and applies your changes as you edit.
+
+### Install the web compiler
+
+If you care about the web scripts (`js modules`) and style sheets (`sass`),
+install `npm` first. Otherwise, skip this section.
+
+With `doctools` cloned alongside this repository, install the `npm`
+dependencies at the **doctools** repository root:
+```
+cd ../doctools
+npm install rollup \
+    @rollup/plugin-terser \
+    sass \
+    --save-dev
+```
+
+### Install doctools
+
+Still at the **doctools** repository root, do a symbolic install:
+```
+pip install -e . --upgrade
+```
+
+### Launch the servers
+
+In two terminals, launch `adoc serve` to watch the doc:
+
+```
+cd docs
+adoc serve
+```
+
+Then, in the second, the source code watcher:
+
+```
+wget https://raw.githubusercontent.com/analogdevicesinc/analogdevicesinc.github.io/refs/heads/main/dev_server.py
+python3 dev_server.py
+```
+
+This way, changes to `./scripts` and `./style` are re-evaluated.
+
+---
+
 ## Contributing
 
 Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md)
