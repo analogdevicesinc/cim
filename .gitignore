@@ -5,9 +5,19 @@ os-dependencies.yml
 python-dependencies.yml
 sdk.yml
 
-# Workspace-generated Makefile (but allow root dev Makefile)
+# Workspace-generated Makefiles
 /**/Makefile
 !/Makefile
+!/docs/Makefile
+
+# Documentation development
+/dev_server.py
+/node_modules
+/docs/_build/
+/docs/sources/custom.umd.js
+/docs/sources/custom.umd.js.map
+/docs/sources/custom.min.css
+/docs/sources/custom.min.css.map
 
 # Python virtual environment
 .venv/

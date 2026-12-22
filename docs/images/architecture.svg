@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="cim-chart no-background"
+     viewBox="0 0 1000 490" role="group" aria-labelledby="cim-chart-title cim-chart-desc">
+  <title id="cim-chart-title">From a manifest to a project build</title>
+  <desc id="cim-chart-desc">cim init checks out the repositories. The install commands set up dependencies.
+    cim makefile generates the Makefile that runs the project build. Follow a link for details.</desc>
+  <defs>
+    <marker id="cim-arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10Z" fill="var(--text-color2, #5e6773)"/>
+    </marker>
+  </defs>
+  <style>
+    .cim-chart {
+      --ink: var(--text-color1, #101820);
+      --line: var(--text-color2, #5e6773);
+      --blue: var(--accent-color, #0067b9);
+      font: 16px Inter, sans-serif;
+      text-anchor: middle;
+    }
+    .cim-chart .edges path {
+      fill: none;
+      stroke: var(--line);
+      stroke-width: 1.6;
+      marker-end: url(#cim-arrow);
+    }
+    .cim-chart .edges text { fill: var(--line); font-size: 15px; }
+    .cim-chart .optional { stroke-dasharray: 6 4; }
+    .cim-chart a { fill: var(--ink); cursor: pointer; }
+    .cim-chart rect {
+      fill: var(--bg-color1, white);
+      stroke: var(--line);
+      stroke-width: 1.2;
+      rx: 6px;
+    }
+    .cim-chart .cmd rect { fill: #0067b9; stroke: #0067b9; }
+    .cim-chart .cmd text { fill: white; font-weight: 600; }
+    .cim-chart .file rect {
+      fill: color-mix(in srgb, var(--accent-color-code, #8e3dc7) 10%, var(--bg-color1, white));
+      stroke: var(--accent-color-code, #8e3dc7);
+    }
+    .cim-chart .mono, .cim-chart .cmd { font-family: ui-monospace, monospace; }
+    .cim-chart .detail { fill: var(--line); font-size: 14px; }
+    .cim-chart a:is(:hover, :focus-visible) rect { stroke: var(--blue); stroke-width: 3; }
+    .cim-chart a:is(:hover, :focus-visible) text:first-of-type { text-decoration: underline; }
+    .cim-chart .cmd:is(:hover, :focus-visible) rect { fill: #00427a; }
+  </style>
+
+  <g class="edges" aria-hidden="true">
+    <path d="M164 44H268"/>
+    <text x="216" y="34">workspace</text>
+    <path d="M432 44H584"/>
+    <text x="508" y="34">configure</text>
+    <path d="M90 72V148"/>
+    <text x="135" y="114">checks out</text>
+    <path d="M350 72V148"/>
+    <text x="383" y="114">reads</text>
+    <path d="M674 72V148"/>
+    <text x="707" y="114">reads</text>
+
+    <path d="M285 210V231Q285 241 275 241H104Q94 241 94 251V284"/>
+    <path d="M350 210V231Q350 241 340 241H297Q287 241 287 251V284"/>
+    <path d="M415 210V231Q415 241 425 241H474Q484 241 484 251V284"/>
+    <text x="349" y="267">installs</text>
+    <path d="M674 210V284"/>
+    <text x="724" y="252">generates</text>
+    <path d="M753 316H817"/>
+    <text x="785" y="305">runs</text>
+
+    <path class="optional" d="M642 346V370Q642 380 632 380H493Q483 380 483 390V418"/>
+    <path class="optional" d="M706 346V418"/>
+    <text x="576" y="371">includes</text>
+    <text x="748" y="387">includes</text>
+    <path d="M905 346V418"/>
+    <text x="939" y="387">calls</text>
+  </g>
+
+  <a class="cmd" href="quickstart/#create-the-workspace">
+    <title>Create a workspace from a target</title>
+    <rect x="16" y="16" width="148" height="56"/>
+    <text x="90" y="50">cim init</text>
+  </a>
+  <a class="cmd" href="dependencies/">
+    <title>Install packages, toolchains and SDK tools</title>
+    <rect x="268" y="16" width="164" height="56"/>
+    <text x="350" y="50">cim install</text>
+  </a>
+  <a class="cmd" href="build/">
+    <title>Generate the workspace Makefile</title>
+    <rect x="584" y="16" width="180" height="56"/>
+    <text x="674" y="50">cim makefile</text>
+  </a>
+
+  <a href="manifest/#repositories">
+    <title>Specify the repository URLs and revisions in sdk.yml</title>
+    <rect x="8" y="148" width="164" height="62"/>
+    <text x="90" y="174">Git repositories</text>
+    <text class="detail" x="90" y="195">Pinned revisions</text>
+  </a>
+  <a class="file" href="manifest/#target-layout">
+    <title>Locate the manifest and optional dependency files</title>
+    <rect x="232" y="148" width="236" height="62"/>
+    <text class="mono" x="350" y="174">sdk.yml</text>
+    <text class="detail" x="350" y="195">and dependency files</text>
+  </a>
+  <a class="file" href="build/#define-a-phase">
+    <title>Define commands and prerequisites for each phase</title>
+    <rect x="584" y="148" width="180" height="62"/>
+    <text class="mono" x="674" y="174">sdk.yml</text>
+    <text class="detail" x="674" y="195">Build rules</text>
+  </a>
+
+  <a href="dependencies/#host-packages">
+    <title>Install packages from os-dependencies.yml</title>
+    <rect x="8" y="284" width="172" height="62"/>
+    <text x="94" y="310">Host packages</text>
+    <text class="detail mono" x="94" y="331">os-dependencies.yml</text>
+  </a>
+  <a href="dependencies/#toolchains">
+    <title>Download a toolchain for the host OS and architecture</title>
+    <rect x="202" y="284" width="170" height="62"/>
+    <text x="287" y="310">Toolchains</text>
+    <text class="detail" x="287" y="331">Cross-compilers</text>
+  </a>
+  <a href="dependencies/#python-environments">
+    <title>Install packages from python-dependencies.yml and repository requirements</title>
+    <rect x="394" y="284" width="180" height="62"/>
+    <text x="484" y="310">Python packages</text>
+    <text class="detail" x="484" y="331">Virtual environments</text>
+  </a>
+  <a class="file" href="build/">
+    <title>See the targets available in the generated Makefile</title>
+    <rect x="595" y="284" width="158" height="62"/>
+    <text class="mono" x="674" y="310">Makefile</text>
+    <text class="detail" x="674" y="331">Generated</text>
+  </a>
+  <a class="cmd" href="quickstart/#build-and-test">
+    <title>Run the SDK build phase</title>
+    <rect x="817" y="284" width="176" height="62"/>
+    <text x="905" y="321">make sdk-build</text>
+  </a>
+
+  <a class="file" href="build/#build-fragments">
+    <title>Discover per-repository Make fragments</title>
+    <rect x="392" y="418" width="182" height="62"/>
+    <text class="mono" x="483" y="444">build/*.mk</text>
+    <text class="detail" x="483" y="465">Repository rules</text>
+  </a>
+  <a class="file" href="build/#build-fragments">
+    <title>Add an explicit include with makefile_include</title>
+    <rect x="620" y="418" width="172" height="62"/>
+    <text class="mono" x="706" y="444">extra.mk</text>
+    <text class="detail" x="706" y="465">Optional include</text>
+  </a>
+  <a href="build/#define-a-phase">
+    <title>Call a project's existing build system from a recipe</title>
+    <rect x="817" y="418" width="176" height="62"/>
+    <text x="905" y="444">Project build</text>
+    <text class="detail" x="905" y="465">Make, CMake, …</text>
+  </a>
+</svg>

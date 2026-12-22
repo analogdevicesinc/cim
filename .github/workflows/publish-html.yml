@@ -1,41 +1,91 @@
-name: Publish HTML
+name: Publish documentation
 
 on:
   push:
     branches:
       - main
     paths:
-      - 'html/**'
+      - 'docs/**'
+      - 'scripts/*.js'
+      - 'scripts/rollup.config.mjs'
+      - 'style/**'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'scripts/*.js'
+      - 'scripts/rollup.config.mjs'
+      - 'style/**'
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
-  group: "pages"
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  build:
+    name: Build documentation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: analogdevicesinc/doctools
+          path: doctools
+          sparse-checkout: adi_doctools/theme/harmonic/style
+
+      - name: Install bundler dependencies
+        run: >-
+          npm install --no-save --no-package-lock
+          rollup@4
+          @rollup/plugin-terser@1
+          sass@1
+
+      - name: Bundle web scripts
+        run: >-
+          node_modules/.bin/rollup -c
+          scripts/rollup.config.mjs
+
+      - name: Bundle web styles
+        run: >-
+          node_modules/.bin/sass
+          --load-path doctools/adi_doctools/theme/harmonic/style
+          style/bundle.scss:docs/sources/custom.min.css
+          --style compressed
+
+      - name: Install documentation dependencies
+        run: pip install -r docs/requirements.txt
+
+      - name: Build documentation
+        working-directory: docs
+        run: make dirhtml SPHINXOPTS="-W --keep-going"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: html
+          path: docs/_build/dirhtml
+
+      - uses: analogdevicesinc/shared-actions/gh-upload-pages-artifact@pages
+        with:
+          path: docs/_build/dirhtml
+          archive: false
+
   deploy:
     name: Deploy to GitHub Pages
+    needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v4
-
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: 'html'
-
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
